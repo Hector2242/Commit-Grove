@@ -1,0 +1,12 @@
+**/.godot/
+*.tmp
+*.log
+*.bak
+.env
+references/
+.DS_Store
+Thumbs.db
+
+captures/
+art_src/packs/
+review/

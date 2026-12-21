@@ -1,0 +1,60 @@
+GIMP Palette
+Name: Commit Grove
+Columns: 8
+#
+ 14  42  63	water 0
+ 19  74  94	water 1
+ 23 107 120	water 2
+ 31 143 143	water 3
+ 52 173 159	water 4
+108 201 176	water 5
+214 242 228	water 6
+ 93 156 192	sky 0
+127 182 204	sky 1
+163 205 212	sky 2
+196 223 216	sky 3
+227 238 219	sky 4
+ 28  51  38	grass 0
+ 44  77  47	grass 1
+ 67 107  52	grass 2
+ 95 138  58	grass 3
+130 166  69	grass 4
+169 193  90	grass 5
+210 216 133	grass 6
+ 58  42  34	earth 0
+ 92  67  49	earth 1
+130  97  64	earth 2
+168 131  79	earth 3
+201 165 101	earth 4
+226 201 141	earth 5
+241 226 180	earth 6
+ 34  43  56	rock 0
+ 52  64  79	rock 1
+ 75  88 104	rock 2
+102 116 131	rock 3
+135 149 160	rock 4
+174 184 187	rock 5
+ 19  36  31	forest 0
+ 29  58  47	forest 1
+ 42  81  57	forest 2
+ 61 106  66	forest 3
+ 90 132  74	forest 4
+ 43  31  29	bark 0
+ 69  48  42	bark 1
+ 99  68  54	bark 2
+131  95  71	bark 3
+168 131  95	bark 4
+107  39  66	blossom 0
+154  60  92	blossom 1
+201  90 122	blossom 2
+232 138 162	blossom 3
+246 184 198	blossom 4
+253 227 230	blossom 5
+ 79 111 134	haze 0
+111 142 160	haze 1
+147 173 183	haze 2
+184 204 206	haze 3
+242 211 107	accent 0
+247 243 230	accent 1
+156 134 214	accent 2
+232 120  79	accent 3

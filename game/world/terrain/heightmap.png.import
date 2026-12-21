@@ -1,0 +1,14 @@
+[remap]
+
+importer="image"
+type="Image"
+uid="uid://c5rdcww2yixxw"
+path="res://.godot/imported/heightmap.png-d05424d07b49fd7631210bbae6997f3f.image"
+
+[deps]
+
+source_file="res://world/terrain/heightmap.png"
+dest_files=["res://.godot/imported/heightmap.png-d05424d07b49fd7631210bbae6997f3f.image"]
+
+[params]
+
