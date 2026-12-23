@@ -28,7 +28,7 @@ uniform bool crown_normals = false;
 uniform bool oak_crown = false;
 
 void vertex() {
-	float time = floor(world_time * 12.0) / 12.0;
+	float time = world_time;
 	vec3 root = (MODEL_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
 	plant_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	float share = clamp(VERTEX.y / sway_height, 0.0, 1.4);
@@ -55,11 +55,13 @@ void fragment() {
 	}
 	woodland(plant_pos, 0.0, ALBEDO, EMISSION);
 	if (oak_crown) {
-		float sun = plant_pos.y - (plant_pos.x - 8.6) * 0.29;
+		float sun = plant_pos.y - (plant_pos.x - 8.6) * -0.31 * grove_orbit.x * grove_orbit.w;
 		float clusters = value_noise(plant_pos.xy * 0.9 + plant_pos.z * 0.22);
 		float rim = smoothstep(5.0, 9.0, sun + clusters * 1.8);
 		float detail = 0.3 + 0.7 * smoothstep(0.18, 0.63, color.g);
-		EMISSION += vec3(0.36, 0.32, 0.026) * rim * detail;
+		vec3 edge = mix(vec3(0.061,0.145,0.225),vec3(0.29,0.277,0.025),grove_phase.x);
+		edge = mix(edge,vec3(0.45,0.218,0.049),grove_phase.z);
+		EMISSION += edge * rim * detail * (0.44+0.56*grove_orbit.w);
 	}
 	ALPHA = color.a;
 	ALPHA_SCISSOR_THRESHOLD = alpha_cut;

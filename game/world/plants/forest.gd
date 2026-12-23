@@ -79,6 +79,12 @@ func good_ground(terrain: Node, spot: Vector2) -> bool:
 
 
 func add(name: String, base: Vector3, turn: float, size: float) -> void:
+	# Keep the new spring clear of trunks and the ridge clear of pine tops.
+	if base.x < -12.0 and base.x > -24.0 and base.z > -11.5 and base.z < -3.0:
+		return
+	var slope := base.x / (World.CAMERA_SPOT.y - base.z)
+	if base.z < -14.0 and slope > -0.285 and slope < -0.052:
+		return
 	if not spots.has(name):
 		spots[name] = []
 	spots[name].append(Transform3D(Basis(Vector3.UP, turn).scaled(Vector3.ONE * size), base))

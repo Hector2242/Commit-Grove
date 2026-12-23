@@ -5,6 +5,8 @@ const PROJECT_DAYS := 5
 const POSTCARD_DAYS := 30
 const ZONES := 3
 const VARIANT_COUNT := 4
+const Wildlife := preload("res://wildlife_journal.gd")
+var sightings := {}
 
 ## Dates stay in award order. A late push must not change the habitat chosen last week.
 var dates: Dictionary = {}
@@ -118,16 +120,40 @@ func mark_legacy() -> void:
 	legacy_cherry = species == "Cherry"
 
 
+func record_sightings(seen: Array, today: int) -> bool:
+	if not valid_date(today):
+		return false
+	var changed := false
+	for key in seen:
+		if key in Wildlife.ENTRIES and not sightings.has(key) and active_days()>=Wildlife.ENTRIES[key][0]:
+			sightings[key] = {"day":active_days(),"date":today}
+			changed = true
+	return changed
+
+
 func journal() -> Dictionary:
 	return {"commits": _commits, "counts": dates.values(), "projects": _projects,
 		"next_habitat": next_habitat, "variants": variants, "historical_days": _historical_days,
-		"legacy_cherry": legacy_cherry, "reduced_motion": reduced_motion}
+		"legacy_cherry": legacy_cherry, "reduced_motion": reduced_motion, "sightings":sightings}
 
 
 ## Called on a fresh Grove after restoring its ordered dates. Refuse partial or impossible records.
 func read_journal(data: Variant) -> bool:
 	if not data is Dictionary or not data.get("commits") is Dictionary:
 		return false
+	# Snapshots from before the wildlife journal have no sightings.
+	var records = data.get("sightings",{})
+	if not records is Dictionary:
+		return false
+	for key in records:
+		var entry = records[key]
+		if key not in Wildlife.ENTRIES or not entry is Dictionary:
+			return false
+		if not integer_in(entry.get("day"),Wildlife.ENTRIES[key][0],active_days()):
+			return false
+		if not integer_in(entry.get("date"),19700101,99991231) or not valid_date(int(entry.date)):
+			return false
+		sightings[key] = {"day":int(entry.day),"date":int(entry.date)}
 	if not data.get("counts") is Array or data.counts.size() != active_days():
 		return false
 	if not data.get("projects") is Array or data.projects.size() != _projects.size():

@@ -10,8 +10,8 @@ const PLACED := [
 	["boulder_a", -11.8, -10.2, 3.0, 140.0],
 	["boulder_c", -4.2, -11.4, 2.5, 30.0],
 	["boulder_e", -12.6, -8.8, 2.2, 200.0],
-	["boulder_c", -12.0, -6.5, 2.0, 95.0],
-	["boulder_b", -13.8, -4.2, 3.0, 15.0],
+	["boulder_c", -11.91, -7.14, 1.4, 95.0],
+	["boulder_b", -14.22, -3.51, 1.7, 15.0],
 	["boulder_d", -13.0, -1.4, 1.8, 290.0],
 	["boulder_e", 3.5, -11.5, 1.8, 10.0],
 	["boulder_c", 8.2, -6.6, 2.5, 60.0],
@@ -73,7 +73,8 @@ func add_cliff_columns(terrain: Node) -> void:
 			var top: float = terrain.height_at(x, face_z - 2.5)
 			var size := (top - foot) * rng.randf_range(1.02, 1.12)
 			var turn := rng.randf_range(-0.45, 0.45)
-			add_at(COLUMNS[rng.randi() % COLUMNS.size()], Vector3(x, foot - 0.4, face_z + 0.2), size, turn)
+			var column: String = COLUMNS[rng.randi() % COLUMNS.size()]
+			add_at(column, Vector3(x, foot - 0.4, face_z + 0.2), size, turn)
 		x += rng.randf_range(1.6, 2.6)
 
 
@@ -105,7 +106,8 @@ func add_pebbles(terrain: Node) -> void:
 		var below_cliff: bool = ground > 0.0 and ground < 2.0 and terrain.steepness_at(spot.x, spot.y - 1.5) > 0.5
 		var near_tree := spot.distance_to(World.TREE_SPOT) < 2.0
 		var under_falls := absf(spot.x - World.FALLS_X) < FALLS_GAP and spot.y < -10.0
-		var wanted := (at_waterline or below_cliff) and not near_tree and not under_falls
+		var channel := spot.x < -10.7 and spot.y < -4.0 and spot.y > -10.7
+		var wanted := (at_waterline or below_cliff) and not near_tree and not under_falls and not channel
 		if wanted and clusters.get_noise_2d(spot.x, spot.y) > 0.15:
 			add(terrain, PEBBLES[count % PEBBLES.size()], spot, rng.randf_range(0.25, 0.7), rng.randf() * TAU)
 			count += 1

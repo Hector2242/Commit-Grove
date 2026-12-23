@@ -4,6 +4,7 @@ import struct
 import sys
 from pathlib import Path
 
+import bmesh
 import bpy
 from mathutils import Vector
 
@@ -28,9 +29,14 @@ def coat_marks(model, data):
         stride = model["bufferViews"][position["bufferView"]].get("byteStride", 12)
         color_step = model["bufferViews"][color["bufferView"]].get("byteStride", 16)
         points = []
+        coat_uv = bytearray()
         for i in range(position["count"]):
             x, y, z = struct.unpack_from("<3f", data, base + i * stride)
             lateral, forward, up = abs(x) * 100, -y * 100, z * 100
+            # The skin moves before the vertex shader runs. Store the coat's
+            # grain in the rest pose so it follows the legs and bending neck.
+            if part["material"] == 1:
+                coat_uv.extend(struct.pack("<2f", forward + lateral * 0.37, up + lateral * 0.48))
             bib = up > 2.14 and up < 3.48 and forward > 0.465 * up + 0.28
             tail = forward < -1.33 and up > 2.08 and up < 2.69
             belly = -0.95 < forward < 0.78 and 1.61 < up < 1.98 and lateral < 0.43
@@ -42,6 +48,13 @@ def coat_marks(model, data):
                 struct.pack_into("<3f", data, base + i * stride, x * 1.035, -forward / 100, up / 100)
             points.append(struct.unpack_from("<3f", data, base + i * stride))
             struct.pack_into("<4f", data, tint + i * color_step, pale, min(1, max(0, up / 3)), 0, 1)
+        if coat_uv:
+            part["attributes"]["TEXCOORD_0"] = len(model["accessors"])
+            model["accessors"].append({"bufferView": len(model["bufferViews"]), "componentType": 5126,
+                                       "type": "VEC2", "count": position["count"]})
+            model["bufferViews"].append({"buffer": 0, "byteOffset": len(data), "byteLength": len(coat_uv)})
+            data.extend(coat_uv)
+            model["buffers"][0]["byteLength"] = len(data)
         # glTF requires the exact bounds of the stored float32 coordinates.
         position["min"] = [min(axis) for axis in zip(*points)]
         position["max"] = [max(axis) for axis in zip(*points)]
@@ -118,9 +131,34 @@ def bear():
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.import_scene.gltf(filepath=str(PACK / "Black bear by Poly by Google - 56ym_pyVnel.glb"))
     body = next(o for o in bpy.context.scene.objects if o.type == "MESH")
+    # Weld the split flat faces before rounding the skull and shoulders.
+    mesh = bmesh.new()
+    mesh.from_mesh(body.data)
+    bmesh.ops.remove_doubles(mesh, verts=list(mesh.verts), dist=0.001)
+    for vertex in mesh.verts:
+        x, y, z = vertex.co
+        if -y > 7.1:
+            cheek = min(1, (-y - 7.1) / 1.4)
+            vertex.co.x *= 1 + cheek * (0.56 if z < 7.85 else 0.12)
+            if -y > 8.4 and z < 7.1:
+                vertex.co.z += 0.26 * (-y - 8.4)
+    mesh.to_mesh(body.data)
+    mesh.free()
+    bpy.context.view_layer.objects.active = body
+    modifier = body.modifiers.new("Soften silhouette", "SUBSURF")
+    modifier.levels = 1
+    bpy.ops.object.modifier_apply(modifier=modifier.name)
+
+    # The jaw still meets the fish at the original bite point.
+    eye((0, -8.79, 6.59), (1.03, 1.04, 0.84))
+    eye((0, -9.61, 6.83), (0.65, 0.47, 0.43))
     for side in [-1, 1]:
-        eye((1.18 * side, -8.08, 7.58), (0.43, 0.44, 0.44))
-        eye((1.68 * side, -6.94, 8.67), (0.71, 0.63, 0.82))
+        eye((1.71 * side, -7.01, 8.86), (0.69, 0.52, 0.74))
+        eye((1.69 * side, -7.41, 8.92), (0.43, 0.17, 0.46))
+        # Set the eyes just proud of the face, even if the skull is reshaped.
+        found, hit, _, _ = body.ray_cast((side * 1.13, -12, 7.63), (0, 1, 0))
+        assert found
+        eye(hit, (0.245, 0.195, 0.216))
     save("bear", body)
 
 

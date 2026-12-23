@@ -1,160 +1,139 @@
 extends Node2D
-## One planting and its visitor. All motion happens in the low-res world viewport,
-## in whole pixels with brief pauses for flower visits and wing beats.
-const Sprites := preload("res://world/habitats/sprites.gd")
-# x, y and stem length in world pixels, back to front. Each bank has a different contour.
-const STEMS := [
-	[Vector3i(-16, -3, 11), Vector3i(5, -3, 13), Vector3i(-5, -2, 17),
-	 Vector3i(17, 0, 10), Vector3i(-11, 2, 11), Vector3i(9, 3, 12), Vector3i(0, 4, 11)],
-	[Vector3i(-8, -3, 9), Vector3i(8, -2, 10), Vector3i(0, -1, 14),
-	 Vector3i(-14, 0, 8), Vector3i(14, 2, 9), Vector3i(4, 4, 11), Vector3i(-5, 4, 10)],
-	[Vector3i(-13, -3, 13), Vector3i(9, -3, 14), Vector3i(0, -1, 21),
-	 Vector3i(17, 2, 12), Vector3i(-6, 3, 14), Vector3i(5, 5, 13)]
-]
-const GUEST_REST := [Vector2(-5, -25), Vector2(0, -21), Vector2(0, -30)]
-const FRAME_SECONDS := 1.0 / 16.0
-const SCOUT_PERIOD := 9.6
-const RESIDENT_PERIOD := [7.8, 8.5, 9.2]
+## An anchored flower bed plus a visitor on the same design grid at any resolution.
+const Pollinator := preload("res://world/habitats/pollinator.gd")
+const Pixels := preload("res://world/pixel_view.gd")
+const GROW_SECONDS := 2.25
 const WIND := Color("e6ed91")
 var zone := 0
 var anchor := Vector3.ZERO
 var still := false
-var tiles: Sprites
+var guest: Pollinator
+var pollinated := true
 var stage := 0
 var variant := -1
 var reaction := "silent"
-var flight_offset := 0.0
+var leader: Node2D
+var rng := RandomNumberGenerator.new()
+var mode := ""
+var visitor_at := Vector3.ZERO
+var velocity := Vector3.ZERO
+var destination := Vector3.ZERO
+var refuge := Vector3.ZERO
+var blossom := -1
+var depleted := PackedFloat32Array()
+var visitor_clock := 0.0
+var decision := 0.0
+var flying := false
+var visible_guest := false
+var heading := 1.0
 var elapsed := 0.0
-var frame := 0
-
-# Keep pixel-art stems on one texture, but let the world's depth buffer
-# decide whether an animal is in front of them. Insects still fly freely.
-var canvas := SubViewport.new()
-var bed := Node2D.new()
-var flowers := Sprite3D.new()
+var flowers := preload("res://world/habitats/flower_bed.gd").new()
+var start_stage := 0.0
+var growth := 0.0
+var breeze := 0.0
 
 
 func _ready() -> void:
-	canvas.size = Vector2i(56, 44)
-	canvas.disable_3d = true
-	canvas.transparent_bg = true
-	canvas.render_target_update_mode = SubViewport.UPDATE_DISABLED
-	add_child(canvas)
-	canvas.add_child(bed)
-	bed.position = Vector2(28, 33)
-	bed.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	bed.draw.connect(draw_bed)
 	add_child(flowers)
-	flowers.texture = canvas.get_texture()
-	flowers.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
-	flowers.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
-	flowers.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	visibility_changed.connect(sync_bed)
-	sync_bed()
-
-
-func sync_bed() -> void:
-	flowers.visible = is_visible_in_tree() and stage > 0
-	if flowers.visible:
-		bed.queue_redraw()
-		canvas.render_target_update_mode = SubViewport.UPDATE_ONCE
+	visibility_changed.connect(func(): flowers.visible = is_visible_in_tree() and stage > 0)
+	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 
 
 func place(camera: Camera3D) -> void:
-	position = camera.unproject_position(anchor).round()
-	# The nearest row of leaves sits a little forward of the central stem.
-	var depth := -camera.to_local(anchor).z - 0.75
-	var center := position + Vector2(0, -11)
-	var point := camera.project_position(center, depth)
-	flowers.global_transform = Transform3D(camera.global_basis, point)
-	flowers.pixel_size = point.distance_to(camera.project_position(center + Vector2.RIGHT, depth))
+	position = camera.unproject_position(anchor)
+	scale = Vector2.ONE * Pixels.detail_scale(camera)
+	queue_redraw()
 
 
 func show_stage(next: int, style: int, effect: String) -> void:
-	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	visible = next > 0
-	if not visible:
-		stage = 0
-		return
-	# Don't restart a background visitor each time another bank grows.
-	if next == stage and style == variant and effect == "silent" and is_processing():
-		return
-	if variant != style:
-		tiles = Sprites.new(zone, style)
-		variant = style
+	var previous := stage
 	stage = next
+	visible = stage > 0
+	flowers.visible = is_visible_in_tree() and visible
+	if not visible:
+		growth = 0.0
+		return
+	if style != variant:
+		guest = Pollinator.new(zone, style)
+		flowers.palette(style)
+		variant = style
+	elif next == growth and effect == "silent" and not still and reaction != "replay":
+		return
+	if not still and shares_visitor():
+		sync_visitor()
+		update_growth()
+		return
 	reaction = effect
-	# Start loaded residents on the flowers, and scouts in midair. This also
-	# keeps a paused wallpaper legible before its first animation frame.
-	flight_offset = 0.0
-	if effect == "silent" or effect == "wind":
-		flight_offset = 1.10 if stage == 4 else 2.3 + zone * 0.6
+	start_stage = stage
+	if not still and effect == "day":
+		start_stage = growth if growth < stage else maxf(0.0, stage - 1.0)
+	elif not still and effect in ["replay", "preview"]:
+		start_stage = 0.0
+
+	if previous < 4 or next < 4 or effect in ["preview","replay"]:
+		mode = ""
+		visible_guest = false
+		flying = false
+		velocity = Vector3.ZERO
+		visitor_clock = 0.0
+		depleted.resize(flowers.tips.size())
+		depleted.fill(-10.0)
+		rng.seed = int(anchor.x*271.0+anchor.z*687.0)+9472
+		refuge = Vector3(-2.7 if zone == 0 else 2.7,1.4,0.34)
+		refuge.x += rng.randf_range(-0.42,0.42)
 	elapsed = 0.0
-	frame = 0
-	queue_redraw()
+	update_growth()
 
 
 func _process(delta: float) -> void:
 	if not visible or still:
 		return
-	elapsed += delta
-	var tick := floori(elapsed / FRAME_SECONDS)
-	if tick != frame:
-		frame = tick
+	if shares_visitor():
+		sync_visitor()
+	else:
+		elapsed += delta
+		visitor_clock += delta
+		visitor_step(minf(delta,0.2))
+	update_growth()
+
+
+func shares_visitor() -> bool:
+	return is_instance_valid(leader) and leader.stage == stage and leader.variant == variant
+
+
+func sync_visitor() -> void:
+	elapsed = leader.elapsed
+	start_stage = leader.start_stage
+	reaction = leader.reaction
+	visitor_at = leader.visitor_at
+	blossom = leader.blossom
+	flying = leader.flying
+	visible_guest = leader.visible_guest
+	heading = leader.heading
+
+
+func update_growth() -> void:
+	var part := smoothstep(0.0, GROW_SECONDS, elapsed)
+	growth = stage if still else lerpf(start_stage, stage, part)
+	breeze = 0.0
+	if not still and reaction != "silent":
+		breeze = sin(PI * smoothstep(0.1, 2.0, elapsed))
+	flowers.paint.set_shader_parameter("stage", growth)
+	flowers.paint.set_shader_parameter("clock", elapsed)
+	flowers.paint.set_shader_parameter("gust", breeze)
+	if pollinated and (stage >= 4 or (reaction != "silent" and elapsed < 4.8) or elapsed == 0.0):
 		queue_redraw()
 
 
 func _draw() -> void:
-	if not visible or tiles == null:
+	if not visible or guest == null or not pollinated:
 		return
-	var t := 0.0 if still else frame * FRAME_SECONDS
-	var gust := not still and reaction != "silent"
-	sync_bed()
-	if gust and t < 2.5:
-		draw_breeze(t)
-	if stage >= 4 or (reaction == "extra" and not still and t < 4.7):
-		draw_visitor(t)
-
-
-func draw_bed() -> void:
-	if tiles == null or stage == 0:
-		return
-	var t := 0.0 if still else frame * FRAME_SECONDS
-	var gust := not still and reaction != "silent"
-	var grow := gust and reaction == "day" and stage < 4
-	var stems: Array = STEMS[zone]
-	# Group the small tiles by texture so the canvas can batch each layer.
-	var buds := PackedVector2Array()
-	var blooms := PackedVector2Array()
-	var leaves := PackedVector2Array()
-	for stem: Vector3i in stems:
-		bed.draw_rect(Rect2(stem.x - 5, stem.y, 12, 1), Color("1c33258e"))
-	for i in stems.size():
-		var stem: Vector3i = stems[i]
-		var base := Vector2(stem.x, stem.y)
-		var part := smoothstep(0.0, 0.72, t - 0.09 * i) if grow else 1.0
-		if stage == 1:
-			base.y += roundf((1.0 - part) * 4.0)
-		if stage > 1 or part > 0.12:
-			leaves.append(base - Vector2(6, tiles.leaves.get_height() - 1))
-		if stage < 2:
-			continue
-		var shift := roundf(sin(t * 1.8 + base.x * 0.08 + zone) * 0.82)
-		var height := stem.z * (0.60 + part * 0.31 if stage == 2 else 1.0)
-		var tip := base + Vector2(shift, -roundf(height))
-		bed.draw_line(base, tip, Color("263b25"), 1.0)
-		bed.draw_line(base + Vector2.RIGHT, tip + Vector2.RIGHT, Color("acbd4d"), 1.0)
-		var open := stage == 5 or (stage == 4 and i < 4) or (stage == 3 and i < 3)
-		if open and part >= 0.53:
-			blooms.append(tip)
-		else:
-			buds.append(tip)
-	for tip in buds:
-		bed.draw_texture(tiles.bud, tip - (tiles.bud.get_size() * 0.5).floor())
-	for tip in blooms:
-		bed.draw_texture(tiles.flower, tip - (tiles.flower.get_size() * 0.5).floor())
-	for origin in leaves:
-		bed.draw_texture(tiles.leaves, origin)
+	# Mature beds already sway in 3D, where the herd can occlude them.
+	# Reserve the seed-head cue for plots without established blossoms.
+	if stage < 4 and not still and reaction != "silent" and elapsed < 2.5:
+		draw_breeze(elapsed)
+	if stage >= 4:
+		draw_visitor(elapsed)
 
 
 func draw_breeze(t: float) -> void:
@@ -178,75 +157,137 @@ func draw_breeze(t: float) -> void:
 		draw_rect(Rect2(Vector2(x, y).round(), Vector2(1 + i % 2, 1)), Color("fff1a5"))
 
 
-func draw_visitor(t: float) -> void:
-	var rest: Vector2 = GUEST_REST[zone]
-	if still:
-		if stage == 4:
-			place_guest(rest + Vector2(18 if zone == 0 else -18, -11), 0, zone == 0)
-		else:
-			place_guest(rest, 2, false)
+func visitor_step(dt: float) -> void:
+	if not pollinated or stage < 4:
+		flying = false
+		visible_guest = false
 		return
-	var period: float = SCOUT_PERIOD if stage < 5 else RESIDENT_PERIOD[zone]
-	var loop := fmod(t + flight_offset, period)
-	var direction := 1 if zone == 0 else -1
-	var approach := Vector2(direction * 64.0, -32)
-	var pos := rest
-	var pose := 2
-	var flip := false
-	if loop < 1.9:
-		# Scout flies in, slows and lands on the tall stem.
-		var u := loop/1.9
-		pos += approach.lerp(Vector2.ZERO, smoothstep(0, 1, u))
-		pos += flight(loop, zone) * sin(PI * u)
-		pose = wingbeat(loop)
-		flip = direction > 0
-	elif stage < 5:
-		if loop > 4.7:
+	var world: Node = get_parent().get_parent()
+	var weather = world.weather
+	var daylight: float = world.lighting.phase.x
+	var threat := false
+	if weather.nest and weather.nest.parent_bird and weather.nest.parent_bird.is_visible_in_tree():
+		threat = weather.nest.parent_bird.global_position.distance_squared_to(anchor+visitor_at)<4.0
+	var safe: bool = (daylight > 0.28 or reaction == "replay") and weather.rain < 0.58 and not threat
+	if not safe:
+		if mode != "hide":
+			mode = "hide"
+			blossom = -1
+			destination = refuge
+		flying = visible_guest
+	elif mode == "hide" or mode.is_empty():
+		if not visible_guest:
+			visitor_at = refuge
+		mode = "seek"
+		flying = true
+		visible_guest = true
+		decision = 0.0
+	if mode == "drink":
+		visitor_at = bloom_at(blossom)
+		decision -= dt
+		if decision > 0.0:
 			return
-		if loop > 3.05:
-			var u := (loop - 3.05) / 1.65
-			pos += Vector2(-65 if zone == 0 else 63, -54) * u + flight(loop, zone) * sin(PI * u)
-			pose = wingbeat(loop)
-			flip = direction > 0
-			place_guest(pos, pose, flip, 1.0-smoothstep(0.72, 1.0, u))
+		depleted[blossom] = visitor_clock
+		blossom = -1
+		mode = "seek"
+		flying = true
+		decision = 0.0
+	if mode == "wait":
+		if decision > 0.0:
+			decision -= dt
 			return
-	elif loop > 4.2:
-		var u := (loop - 4.2) / (period - 4.2)
-		pos += approach * smoothstep(0.0, 1.0, u) + flight(loop, zone) * sin(PI * u)
-		pose = wingbeat(loop)
-		flip = direction < 0
-	elif zone == 0 and loop > 2.8 and loop < 3.65:
-		pose = 0 if loop > 3.0 and loop < 3.42 else 1
-	elif zone == 1 and loop > 2.55:
-		# A second sip from the lower clover before leaving.
-		var u := (loop - 2.55) / 1.65
-		pos += Vector2(9 * sin(u * PI), -3.5 * sin(u * TAU) + 2 * sin(u * PI))
-		pose = wingbeat(loop)
-	elif zone == 2 and loop < 2.25:
-		pose = 1
-	place_guest(pos, pose, flip, smoothstep(0, 0.32, loop) if stage < 5 else 1.0)
+		mode = "seek"
+		flying = true
+	if mode == "seek":
+		decision -= dt
+		if blossom < 0 and decision <= 0.0:
+			choose_bloom(weather.wind)
+		if blossom >= 0:
+			destination = bloom_at(blossom)
+	if not flying:
+		return
+	var drift := Vector3(weather.wind*0.18,0.0,0.0)
+	var speed: float = [2.5,3.4,4.4][zone]
+	var to_target := destination-visitor_at
+	var intent := (to_target*5.2).limit_length(speed)
+	velocity = velocity.lerp(intent,1.0-exp(-dt*8.6))
+	visitor_at += (velocity+drift)*dt
+	heading = signf(velocity.x) if absf(velocity.x) > 0.13 else heading
+	if to_target.length_squared() < 0.018 and (blossom >= 0 or mode in ["hide","recover"]):
+		flying = false
+		velocity = Vector3.ZERO
+		if mode == "hide":
+			visible_guest = false
+		elif mode == "recover":
+			visible_guest = false
+			mode = "wait"
+			decision = rng.randf_range(1.4,2.6)
+		else:
+			mode = "drink"
+			decision = rng.randf_range(0.75,2.2)
 
 
-func wingbeat(t: float) -> int:
-	if zone == 0:
-		return [0, 1, 2, 1][floori(t * 11.0) % 4]
-	return floori(t * 15.0) % 2
+func choose_bloom(wind: float) -> void:
+	var best := -INF
+	blossom = -1
+	for i in flowers.tips.size():
+		var phase := float((i+5)%7)/6.0
+		var openness := smoothstep(2.3+phase*1.87,3.21+phase*1.76,growth)
+		if openness < 0.35:
+			continue
+		var supply := clampf((visitor_clock-depleted[i])/7.5,0.0,1.0)
+		if supply <= 0.24:
+			continue
+		var target := bloom_at(i)
+		var reach := visitor_at.distance_to(target)
+		var score := openness*(0.2+supply)-0.22*reach-wind*target.y*0.12+rng.randf_range(0.0,0.22)
+		if score > best:
+			best = score
+			blossom = i
+	if blossom < 0:
+		if growth < stage-0.05:
+			destination = refuge.lerp(Vector3(0.0,1.5,0.0),0.66)
+		else:
+			mode = "recover"
+			destination = refuge
+	else:
+		visible_guest = true
+	decision = rng.randf_range(0.51,1.09)
 
 
-func flight(t: float, species: int) -> Vector2:
-	match species:
-		0: # Butterfly bobs with its wingbeats.
-			return Vector2(sin(t * 5.7) * 9, cos(t * 8.4) * 7)
-		1: # Bee pauses to aim, then homes in on the flower.
-			return Vector2(sin(t * 6.0) * 13, sin(t * 12.0) * 2.4)
-		_: # Dragonfly darts between brief stationary hovers.
-			return Vector2(tanh(sin(t * 5.0) * 4.0) * 11, tanh(cos(t * 3.0) * 5) * 8)
+func bloom_at(index: int) -> Vector3:
+	var root: Vector3 = flowers.roots[index]
+	var phase := float((index+5)%7)/6.0
+	var tip: Vector3 = root.lerp(flowers.tips[index],smoothstep(0.68,3.38,growth-phase*0.44))
+	var wind := 0.037*sin(elapsed*1.83+root.x*2.5+root.z)+0.013*sin(elapsed*3.1+phase*4.0)
+	tip.x += (wind-breeze*0.12)*pow(tip.y-root.y,2.0)
+	return tip
 
 
-func place_guest(pos: Vector2, pose: int, flip: bool, opacity := 1.0) -> void:
-	var tile := tiles.guest[pose]
-	var at := pos.round() - (tile.get_size() * 0.5).floor()
-	var area := Rect2(at, tile.get_size())
-	if flip:
-		area.size.x *= -1.0
-	draw_texture_rect(tile, area, false, Color(1, 1, 1, opacity))
+func draw_visitor(t: float) -> void:
+	var camera := get_viewport().get_camera_3d()
+	if not camera:
+		return
+	var motion := flying
+	var at := visitor_at
+	if still:
+		at = bloom_at(2)
+		motion = stage == 4
+		if motion:
+			at += Vector3(0.4 if zone == 0 else -0.4,0.23,0.0)
+	elif not visible_guest:
+		return
+	var projection := anchor+at
+	if camera.is_position_behind(projection):
+		return
+	var point := to_local(camera.unproject_position(projection))
+	point.y -= [3.7,4.3,4.8][zone]
+	var pose := 0.29+0.08*sin(t*3.1)
+	if motion:
+		pose = wingbeat(t)
+		point += Vector2(sin(t*5.7)*1.8,cos(t*8.4)*1.7)
+	guest.paint(self,point,pose,heading>0.0)
+
+
+func wingbeat(t: float) -> float:
+	return 0.55+0.44*sin(t*[21.0,51.0,43.0][zone])

@@ -7,8 +7,19 @@ const SaveStore := preload("res://save_store.gd")
 const GitHub := preload("res://github_source.gd")
 const Visitors := preload("res://world/wildlife/visitors.gd")
 const Habitats := preload("res://world/habitats/habitats.gd")
+# Keep the packed world alive through viewport teardown. Without this reference
+# the standalone settings window drops the template early and the GL renderer
+# reports two leaked textures on exit. The desktop already preloads the scene.
+const WorldTemplate := preload("res://world/world.tscn")
 const Controls := preload("res://controls.gd")
 const PROFILE_FILE := "user://source.cfg"
+
+# Only the first wallpaper view owns the profile and polls GitHub.
+signal presentation_changed(reaction: String, landed: Array)
+var mirror_of: Control
+# Only presentation uses these. Saves and GitHub callbacks keep their real ledger.
+var preview_grove: Grove
+var preview_garden: Garden
 
 @onready var landscape := $Landscape
 @onready var world := $Landscape/View/World
@@ -20,6 +31,7 @@ var panel := Controls.new()
 var picker := panel.picker
 var habitats := Habitats.new()
 var visitors := Visitors.new()
+var nest := preload("res://world/nest/nesting.gd").new()
 var source := GitHub.new()
 var profile := {}
 var pending := {}
@@ -29,19 +41,32 @@ var poll := Timer.new()
 var replay_end := Timer.new()
 var message := ""
 var hidden_reaction := ""
+var next_observation := 0.0
 var previous_mode := Window.MODE_WINDOWED
 
 
 func _ready() -> void:
-	remember_mode = store == null
+	remember_mode = store == null and mirror_of == null
 	if remember_mode:
 		profile = read_profile()
 		store = SaveStore.new(profile_path(profile))
-	else:
+	elif not mirror_of:
 		practice_prefix = store.prefix
+	if remember_mode:
+		for arg in OS.get_cmdline_user_args():
+			if arg.begins_with("--lighting="):
+				world.lighting.select(arg.trim_prefix("--lighting="), world.time)
 	world.add_child(visitors)
 	world.add_child(habitats)
+	world.add_child(nest)
+	nest.habitat = habitats
+	if mirror_of:
+		nest.leader = mirror_of.nest
+		habitats.leader = mirror_of.habitats
+	else:
+		nest.calls_enabled = "--chick-calls" in OS.get_cmdline_user_args()
 	habitats.setup(world.terrain)
+	world.light_changed.connect(light_wildlife)
 	add_child(panel)
 	panel.setup(self)
 	add_child(source)
@@ -53,11 +78,27 @@ func _ready() -> void:
 	add_child(replay_end)
 	replay_end.one_shot = true
 	replay_end.timeout.connect(show_patches.bind("silent"))
+	if mirror_of:
+		visitors.session_seed = mirror_of.visitors.session_seed
+		mirror_of.presentation_changed.connect(mirror_world)
+		mirror_world("silent", [])
+		return
 	load_grove()
 	show_world("silent")
+	if remember_mode and "--wildlife-journal" in OS.get_cmdline_user_args():
+		panel.open_wildlife()
 	if not profile.is_empty():
 		poll.start()
 		refresh()
+
+
+func mirror_world(reaction: String, landed: Array) -> void:
+	grove = mirror_of.grove
+	garden = mirror_of.garden
+	profile = mirror_of.profile
+	preview_grove = mirror_of.preview_grove
+	preview_garden = mirror_of.preview_garden
+	show_world(reaction, landed)
 
 
 func load_grove() -> void:
@@ -66,6 +107,37 @@ func load_grove() -> void:
 	garden.grow_to(grove.active_days(), grove.species, world.terrain)
 	message = store.warning
 	hidden_reaction = ""
+
+
+func _process(_delta: float) -> void:
+	if mirror_of or preview_grove or world.paused or not grove or not store.writable:
+		return
+	if world.time<next_observation or grove.active_days()==0 or grove.sightings.size()==Grove.Wildlife.ENTRIES.size():
+		return
+	next_observation = world.time+0.15
+	var seen := Grove.Wildlife.observe(world,visitors)
+	for key in seen:
+		if not grove.sightings.has(key):
+			save_sightings(seen)
+			break
+
+
+func save_sightings(seen: Array) -> void:
+	if mirror_of or preview_grove or world.paused or not store.writable:
+		return
+	var previous := grove.sightings.duplicate()
+	var date := Time.get_date_dict_from_system()
+	if not grove.record_sightings(seen,date.year*10000+date.month*100+date.day):
+		return
+	# A sighting never rebuilds the world, advances a day or restarts a route.
+	if not store.save(grove,garden):
+		grove.sightings = previous
+		message = "Wildlife entry could not be saved."
+		next_observation = world.time+10.
+	if panel.sheet_name=="wildlife":
+		panel.open_wildlife()
+	elif panel.sheet_name=="journal" or not message.is_empty():
+		panel.update_info()
 
 
 func advance(days: int) -> void:
@@ -122,27 +194,72 @@ func persist(reaction: String) -> bool:
 	return true
 
 
+func preview_day(day: int) -> void:
+	if mirror_of or day < -1 or day > 9999:
+		return
+	if day == (-1 if preview_grove == null else preview_grove.active_days()):
+		return
+	preview_grove = null
+	preview_garden = null
+	if day >= 0:
+		preview_grove = Grove.new()
+		preview_grove.species = grove.species
+		preview_grove.reduced_motion = grove.reduced_motion
+		preview_grove.variants = grove.variants.duplicate()
+		Practice.advance(preview_grove, day)
+		preview_garden = Garden.new()
+		preview_garden.grow_to(day, preview_grove.species, world.terrain)
+	hidden_reaction = ""
+	next_observation = world.time+0.35
+	show_world("preview" if day > 0 else "silent")
+	print("Wallpaper preview=", day, " saved_day=", grove.active_days())
+
+
 func show_world(reaction: String, landed: Array = []) -> void:
 	replay_end.stop()
+	var shown := preview_grove if preview_grove else grove
+	var plants := preview_garden if preview_garden else garden
+	if preview_grove:
+		# Let a preview demonstrate the current planting without replaying
+		# real rewards when a GitHub update arrives in the background.
+		if reaction != "preview":
+			reaction = "silent"
+		landed = []
 	if reaction != "silent" and DisplayServer.get_name() != "headless" and get_window().mode == Window.MODE_MINIMIZED:
 		hidden_reaction = "day" if reaction == "day" or hidden_reaction == "day" else "extra"
 		reaction = "silent"
-	var animate: bool = reaction == "day" and not grove.reduced_motion and not world.paused
+	var animate: bool = reaction == "day" and not shown.reduced_motion and not world.paused
 	# A same-day commit can arrive while changing profiles. Reuse the
 	# rendered terrain and trees only if they belong to this garden.
-	if reaction != "extra" or world.garden_view.garden != garden:
-		world.show_growth(grove.active_days(), grove.species, garden, landed, animate)
+	if reaction != "extra" or world.garden_view.garden != plants:
+		world.show_growth(shown.active_days(), shown.species, plants, landed, animate)
 	# Pause foliage and petal effects independently from the lake clock.
-	RenderingServer.global_shader_parameter_set("wind_strength", 0.0 if grove.reduced_motion else world.WIND_STRENGTH)
+	RenderingServer.global_shader_parameter_set("wind_strength", 0.0 if shown.reduced_motion else world.WIND_STRENGTH)
 	for tree in world.garden_view.trees.values():
 		for part in tree.parts:
 			if part is CPUParticles3D:
-				part.visible = not grove.reduced_motion
-				part.set_paused(grove.reduced_motion or world.paused)
-	visitors.present(grove.active_days(), grove.reduced_motion)
-	habitats.reduced_motion = grove.reduced_motion
+				part.visible = not shown.reduced_motion
+				part.set_paused(shown.reduced_motion or world.paused)
+	world.lanterns.quiet = shown.reduced_motion
+	world.weather.configure(visitors, nest, shown.active_days(), shown.reduced_motion)
+	visitors.present(shown.active_days(), shown.reduced_motion)
+	nest.present(shown.active_days(), shown.reduced_motion)
+	light_wildlife(world.lighting.phase.x)
+	habitats.reduced_motion = shown.reduced_motion
 	show_patches("silent" if world.paused else reaction)
 	panel.update_info()
+	presentation_changed.emit(reaction, landed)
+
+
+func light_wildlife(daylight: float) -> void:
+	for patch in habitats.patches+habitats.glades:
+		patch.self_modulate.a = smoothstep(0.48, 0.96, daylight)
+	if visitors.far_frog:
+		for pond in [visitors.far_frog, visitors.near_frog]:
+			pond.flies.darkness = 1.0 - daylight
+			pond.flies.queue_redraw()
+	if visitors.bear:
+		visitors.bear.school.waves.modulate = Color("76a5e1").lerp(Color.WHITE, daylight)
 
 
 func _notification(what: int) -> void:
@@ -151,17 +268,18 @@ func _notification(what: int) -> void:
 		hidden_reaction = ""
 
 
-func counts() -> Array:
-	return [grove.completions(0), grove.completions(1), grove.completions(2)]
+func counts(ledger: Grove = grove) -> Array:
+	return [ledger.completions(0), ledger.completions(1), ledger.completions(2)]
 
 
 func show_patches(reaction: String) -> void:
-	if reaction == "day" and not grove.reduced_motion:
-		var bank: Vector2 = Habitats.BANKS[grove.habitat()]
+	var shown := preview_grove if preview_grove else grove
+	if reaction == "day" and not shown.reduced_motion:
+		var bank: Vector2 = Habitats.BANKS[shown.habitat()]
 		RenderingServer.global_shader_parameter_set("bank_gust", Vector3(bank.x, bank.y, world.time))
 	elif reaction == "silent":
 		RenderingServer.global_shader_parameter_set("bank_gust", Vector3(0, 0, -10))
-	habitats.present(grove.active_days(), grove.habitat(), grove.step(), counts(), grove.variants, reaction)
+	habitats.present(shown.active_days(), shown.habitat(), shown.step(), counts(shown), shown.variants, reaction)
 
 
 func replay(card: Dictionary) -> void:
@@ -283,6 +401,16 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		if event.keycode == KEY_H:
 			panel.close_sheet()
 			panel.visible = not panel.visible
+		elif event.keycode == KEY_J:
+			panel.show()
+			if panel.sheet_name=="wildlife":
+				panel.close_sheet()
+			else:
+				panel.open_wildlife()
+		elif event.keycode == KEY_L and not panel.sheet.visible:
+			var clock = world.lighting
+			var next: int = (clock.MODES.find(clock.mode) + 1) % clock.MODES.size()
+			clock.select(clock.MODES[next], world.time)
 		elif event.keycode == KEY_F11:
 			if get_window().mode == Window.MODE_FULLSCREEN:
 				get_window().mode = previous_mode

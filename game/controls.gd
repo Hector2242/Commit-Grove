@@ -4,6 +4,7 @@ const Grove := preload("res://grove.gd")
 const Card := preload("res://field_card.gd")
 const TITLES := ["Butterfly", "Bumblebee", "Dragonfly"]
 const BEDS := ["Daisies", "Clover", "Irises"]
+const GROWTH := ["Choose your first habitat","Seeds taking root","First leaves","Stems growing","Buds opening","Flowers and a new journal card"]
 const COLORS := [
 	["Amber", "Blue", "Jade", "Crimson"],
 	["Honey", "Copper", "White", "Citrine"],
@@ -12,6 +13,15 @@ const GOLD := Color("ffdf99")
 const MINT := Color("a9d6bd")
 const PAPER := Color("edf3dd")
 const MUTED := Color("a1bdba")
+const MILESTONES := {
+	1: "First grass", 7: "Meadow sprouts", 14: "Wildflowers", 20: "Bluebird and nest",
+	30: "Woodland glade", 45: "Butterflies and bees", 60: "Songbirds", 70: "Frogs",
+	90: "Chipmunks and rabbits", 110: "Fish schools and turtles", 130: "Mallards and lilies",
+	145: "Salmon run", 160: "Fishing bear", 180: "Mountain goats", 200: "Deer herd",
+	220: "Owl hollow", 240: "Raccoon and bats", 260: "Eagle", 280: "Wolf patrol",
+	300: "Elk", 320: "Wildlife families", 340: "Seasonal migrations", 365: "Ancient Grove",
+	370: "Brook irises", 385: "Woodland daisies", 400: "Clover glade"
+}
 var lab
 var picker := OptionButton.new()
 var title: Label
@@ -127,6 +137,8 @@ func update_info() -> void:
 		connect_btn.disabled = not lab.pending.is_empty()
 	elif sheet_name == "journal":
 		open_journal()
+	elif sheet_name == "wildlife":
+		open_wildlife()
 
 
 func row(parent: Node, gap := 8) -> HBoxContainer:
@@ -213,6 +225,30 @@ func open_source() -> void:
 	sheet.reset_size()
 
 
+func open_wildlife() -> void:
+	var g: Grove = lab.grove
+	begin("wildlife","Wildlife journal")
+	var summary := row(sheet_body)
+	var mode := "Practice" if lab.profile.is_empty() else "GitHub"
+	label(summary,"%s     /     %d of %d observed" % [mode,g.sightings.size(),Grove.Wildlife.ENTRIES.size()],14,MINT).size_flags_horizontal = SIZE_EXPAND_FILL
+	button(summary,"Field journal",open_journal)
+	for key in Grove.Wildlife.ENTRIES:
+		var item: Array = Grove.Wildlife.ENTRIES[key]
+		var record: Dictionary = g.sightings.get(key,{})
+		var line := row(sheet_body,14)
+		var title := label(line,item[1],15,MUTED if record.is_empty() else GOLD)
+		title.custom_minimum_size.x = 138
+		var note: String = item[2] if g.active_days()>=item[0] else "Habitat opens on day %d" % item[0]
+		if not record.is_empty():
+			note = "%s     /     Day %d" % [iso(record.date),record.day]
+		var detail := label(line,note,14,PAPER if not record.is_empty() else MUTED)
+		detail.custom_minimum_size.x = 315
+		var mark := label(line,"Seen" if not record.is_empty() else "—",13,MINT)
+		mark.custom_minimum_size.x = 36
+	label(sheet_body,"First sightings use your local date. Preview days leave this journal unchanged.",13,MUTED)
+	sheet.reset_size()
+
+
 func open_journal() -> void:
 	var g: Grove = lab.grove
 	begin("journal", "Field journal")
@@ -232,8 +268,9 @@ func open_journal() -> void:
 	button(navigation, "›", turn.bind(1))
 	play = button(navigation, "Replay", func(): lab.replay(history[cursor]))
 	var filters := row(left)
-	button(filters, "All discoveries", filter_cards.bind(false))
+	button(filters, "Habitats", filter_cards.bind(false))
 	button(filters, "Postcards", filter_cards.bind(true))
+	button(filters, "Wildlife  %d/%d" % [g.sightings.size(),Grove.Wildlife.ENTRIES.size()],open_wildlife)
 	filter_cards(only_cards)
 	var right := stack(columns, 7)
 	right.custom_minimum_size.x = 270
@@ -245,6 +282,8 @@ func open_journal() -> void:
 	next.item_selected.connect(lab.choose_next)
 	right.add_child(next)
 	label(right, "Starts with the next five-day project.", 13, MUTED)
+	label(right, "%s   /   %d of 5" % [BEDS[g.habitat()],g.step()], 14, GOLD)
+	label(right, GROWTH[g.step()], 13, PAPER)
 	label(right, "RESIDENTS", 12, MINT)
 	for zone in Grove.ZONES:
 		var line := row(right)
@@ -263,12 +302,23 @@ func open_journal() -> void:
 	motion.button_pressed = g.reduced_motion
 	motion.toggled.connect(lab.set_reduced)
 	right.add_child(motion)
-	var wildlife := row(sheet_body, 22)
-	label(wildlife, "WILDLIFE", 12, MINT).size_flags_horizontal = SIZE_EXPAND_FILL
-	for day in lab.visitors.MILESTONES:
-		var earned: bool = day in lab.visitors.unlocked
-		var name_text: String = lab.visitors.MILESTONES[day]
-		label(wildlife, "%s   ·   Day %d" % [name_text, day], 14, GOLD if earned else MUTED)
+	var progress := row(sheet_body, 12)
+	label(progress, "HABITATS", 12, MINT)
+	var stages := OptionButton.new()
+	stages.name = "Milestones"
+	stages.size_flags_horizontal = SIZE_EXPAND_FILL
+	var next_goal := ""
+	for day in MILESTONES:
+		var earned := g.active_days() >= int(day)
+		var title := "Day %d   ·   %s" % [day, MILESTONES[day]]
+		stages.add_item(("%s   ·   Earned" % title) if earned else title, day)
+		if not earned and next_goal.is_empty():
+			next_goal = title
+			stages.select(stages.item_count-1)
+	if next_goal.is_empty():
+		stages.select(stages.item_count-1)
+	progress.add_child(stages)
+	label(progress, "New flower colors on day %d" % (365+15*(1+(g.active_days()-365)/15)) if next_goal.is_empty() else "Next   ·   "+next_goal, 13, GOLD)
 	var dates := row(sheet_body)
 	var origin := "Simulated" if lab.profile.is_empty() else "GitHub · UTC"
 	label(dates, "%s   /   %d days   ·   %d commits" % [origin, g.active_days(), g.commit_count()], 14, MINT).size_flags_horizontal = SIZE_EXPAND_FILL

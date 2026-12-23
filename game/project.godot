@@ -22,6 +22,15 @@ textures/default_filters/use_nearest_mipmap_filter=false
 
 [shader_globals]
 
+grove_phase={
+"type": "vec4",
+"value": Vector4(1, 0, 0, 0)
+}
+grove_orbit={
+"type": "vec4",
+"value": Vector4(0, 1, 1, 1)
+}
+
 bank_gust={
 "type": "vec3",
 "value": Vector3(0, 0, -10)

@@ -1,12 +1,19 @@
 extends Node2D
-## A small swarm moves independently of the frog. Each insect has its
-## own flight path and a finite lifetime. Catching it removes that individual.
+## Each insect steers within the lily habitat and can escape an approaching mouth.
 const COUNT := 4
-const LIFE := 9.0
-const RANGE := 1.58
+const RANGE := 0.88
+const STEP := 0.05
 const WINDUP := 0.62
+
+class Fly:
+	var id: int
+	var point: Vector3
+	var velocity: Vector3
+	var goal: Vector3
+	var energy: float
+	var age := 0.0
+
 var pattern: int
-var last_hop := -1
 var target := -1
 var contact := INF
 var hit := false
@@ -16,158 +23,238 @@ var lean := 0.0
 var gulp := 0.0
 var mouth := Vector3.ZERO
 var tongue := 0.0
-var now := 0.0
-var eaten := {}
+var now := -1.0
 var last_meal := -INF
 var enabled := true
+var darkness := 0.0
+var swarm: Array[Fly] = []
+var habitat := PackedVector3Array()
+var rng := RandomNumberGenerator.new()
+var generation := 0
+var remainder := 0.0
+var resolved := false
+var notice := 0.0
+var switched := false
 
 
-func birth(t: float, i: int) -> int:
-	return floori((t + i * 2.25) / LIFE)
-
-
-func flight(t: float, i: int) -> Vector3:
-	var generation := birth(t, i)
-	var key := hash(Vector3i(pattern, generation, i))
-	var phase := float(key % 628) * 0.01
-	var u := t + i * 2.25 - LIFE * generation
-	var angle := phase + u * (0.54 + (key % 23) * 0.02) + 0.25 * sin(2.7 * u)
-	var height := 1.21 + 0.32 * sin(2.1 * u + phase) + 0.14 * cos(4.2 * t)
-	return Vector3(0.70 + 2.05 * cos(angle), height, -1.04 + 1.54 * sin(angle * 1.08 + phase))
-
-
-func alive(t: float, i: int) -> bool:
-	if not enabled:
-		return false
-	var age := fposmod(t + i * 2.25, LIFE)
-	return age > 0.35 and age < LIFE - 0.35 and eaten.get(i) != birth(t, i)
-
-
-# Survey the actual pass through the feeding cone once on landing.
-# Predict from the insect's last velocity. A sudden swerve can defeat the aim.
-func hunt(hop: int, origin: Vector3, heading: float, start: float, end: float) -> void:
-	if hop == last_hop:
-		return
-	if hop != last_hop + 1:
-		eaten.clear()
-		last_meal = -INF
-	elif hit:
-		# Stepping over the exact strike frame must still consume the prey.
-		eaten[target] = birth(contact, target)
-		last_meal = contact
-	last_hop = hop
-	contact = INF
-	target = -1
-	hit = false
-	if not enabled:
-		return
-	origin.y = 0.47
-	var time := start + 1.94 + (hash(Vector2i(pattern, hop)) % 139) * (0.009 if hop > 0 else 0.0)
-	# Rest after a successful meal. Short visits can now be spent
-	# simply watching a passing swarm. A miss leaves the frog hungry.
-	time = maxf(time, last_meal + 11.8)
-	while time < end - 3.07:
-		for i in COUNT:
-			if birth(time - WINDUP, i) != birth(time + 0.19, i):
-				continue
-			if not alive(time - WINDUP, i) or not alive(time + 0.19, i):
-				continue
-			var p := flight(time, i)
-			var delta := p - origin
-			var facing := angle_difference(heading, atan2(delta.x, delta.z))
-			if absf(facing) > 1.15 or absf(delta.x) < 0.51 or delta.length() > RANGE or delta.length() < 0.88:
-				continue
-			var estimate := p + (p - flight(time - 0.12, i)) * 1.5
-			var tip := origin + (estimate - origin).limit_length(RANGE)
-			target = i
-			contact = time + 0.18
-			aim = tip
-			var actual := flight(contact, i)
-			hit = tip.distance_to(actual) <= 0.155 and origin.distance_to(actual) <= RANGE
-			if hit:
-				aim = actual
-			return
-		time += 0.12
-
-
-func track(t: float, origin: Vector3, heading: float) -> void:
+func reset(t: float) -> void:
+	rng.seed = pattern
+	generation = 0
+	swarm.clear()
 	now = t
+	remainder = 0.0
+	target = -1
+	contact = INF
+	hit = false
+	resolved = false
+	last_meal = -INF
+	notice = t
+	switched = enabled
+	for i in COUNT:
+		swarm.append(recruit(rng.randf_range(1.1, 4.6)))
+
+
+func recruit(age: float) -> Fly:
+	var insect := Fly.new()
+	generation += 1
+	insect.id = generation
+	insect.point = nectar()
+	insect.goal = nectar()
+	insect.velocity = (insect.goal - insect.point).normalized() * 0.58
+	insect.age = age
+	insect.energy = rng.randf_range(11.2, 24.8)
+	return insect
+
+
+func nectar() -> Vector3:
+	var pad := habitat[rng.randi_range(0, habitat.size() - 1)]
+	var horizontal := Vector2.from_angle(rng.randf_range(-PI, PI)) * rng.randf_range(0.36, 1.04)
+	return pad + Vector3(horizontal.x, rng.randf_range(0.37, 0.92), horizontal.y)
+
+
+func advance(t: float, origin: Vector3, heading: float, grounded: bool, hunger: float) -> void:
+	if now < 0.0 or t < now:
+		reset(t)
+	if switched != enabled:
+		switched = enabled
+		target = -1
+		contact = INF
+		hit = false
+	if enabled:
+		remainder += minf(t - now, 0.5)
+	now = t
+	if enabled:
+		while remainder >= STEP:
+			step_swarm(origin)
+			remainder -= STEP
+		if grounded and t >= notice and (contact == INF or t >= contact + 0.84):
+			notice = t + 0.13
+			if t - last_meal > lerpf(12.0, 7.0, hunger):
+				find_meal(origin, heading)
 	var age := t - contact
-	var watch := smoothstep(-0.84, -0.21, age) * (1.0 - smoothstep(0.26, 0.82, age))
+	var prey := point(target)
+	if age < -0.115 and prey != Vector3.INF:
+		var insect := by_id(target)
+		var predicted := prey + insect.velocity * minf(-age, 0.16)
+		aim = origin + (predicted - origin).limit_length(RANGE)
+	var watch := smoothstep(-WINDUP, -0.21, age) * (1.0 - smoothstep(0.26, 0.82, age))
 	var delta := aim - origin
 	look = watch * clampf(angle_difference(heading, atan2(delta.x, delta.z)), -1.05, 1.05)
-	# A sticky tip checks the insect's flight for two frames. A missed
-	# tongue comes straight back, without the extra weight or swallow.
 	var return_start := 0.054 if hit else 0.0
 	var return_end := 0.287 if hit else 0.196
 	tongue = smoothstep(-0.105, 0.0, age) * (1.0 - smoothstep(return_start, return_end, age))
 	lean = smoothstep(-0.22, -0.012, age) * (1.0 - smoothstep(0.05, 0.39, age))
 	gulp = smoothstep(0.265, 0.36, age) * (1.0 - smoothstep(0.54, 0.82, age)) if hit else 0.0
-	if hit:
-		if age >= 0:
-			eaten[target] = birth(contact, target)
-		elif eaten.get(target) == birth(contact, target):
-			eaten.erase(target)
+
+
+func step_swarm(origin: Vector3) -> void:
+	for i in swarm.size():
+		var insect := swarm[i]
+		insect.age += STEP
+		if insect.age > insect.energy:
+			swarm[i] = recruit(0.0)
+			continue
+		if insect.point.distance_squared_to(insect.goal) < 0.065:
+			insect.goal = nectar()
+		var steer := (insect.goal - insect.point).normalized() * 0.68
+		var age := now - contact
+		if insect.id == target and age > -0.21 and age < 0.49:
+			var react := 0.18 + 0.88 * (insect.id % 4) / 3.0
+			steer += ((insect.point - origin).normalized() + Vector3.UP * 0.45) * react
+		steer.y += 0.095 * sin(insect.age * 7.0 + insect.id)
+		insect.velocity = insect.velocity.move_toward(steer.limit_length(1.48), STEP * 3.65)
+		insect.point += insect.velocity * STEP
+		insect.point.y = clampf(insect.point.y, 0.31, 1.22)
+
+
+func find_meal(origin: Vector3, heading: float) -> void:
+	var best := 1.18
+	for insect in swarm:
+		if not visible_fly(insect) or insect.age+WINDUP+0.32>=insect.energy:
+			continue
+		var delta := insect.point - origin
+		var distance := delta.length()
+		var turn := absf(angle_difference(heading, atan2(delta.x, delta.z)))
+		var score := distance + 0.22 * turn
+		if distance < RANGE + 0.08 and distance > 0.24 and turn < 1.27 and score < best:
+			best = score
+			target = insect.id
+			contact = now + WINDUP
+			aim = origin + delta.limit_length(RANGE)
+			hit = false
+			resolved = false
+
+
+func finish_strike(local_mouth: Vector3) -> void:
+	if enabled and target >= 0 and now >= contact and not resolved:
+		resolved = true
+		var actual := point(target)
+		aim = local_mouth + (aim - local_mouth).limit_length(RANGE)
+		if actual != Vector3.INF and actual.distance_to(aim) <= 0.155 and local_mouth.distance_to(actual) <= RANGE + 0.10:
+			hit = remove(target)
+			if hit:
+				aim = actual
+				last_meal = now
 	queue_redraw()
+
+
+func by_id(id: int) -> Fly:
+	for insect in swarm:
+		if insect.id == id:
+			return insect
+	return null
+
+
+func point(id: int) -> Vector3:
+	var insect := by_id(id)
+	return render_point(insect) if visible_fly(insect) else Vector3.INF
+
+
+func render_point(insect: Fly) -> Vector3:
+	return insect.point + insect.velocity * remainder
+
+
+func visible_fly(insect: Fly) -> bool:
+	return enabled and insect != null and insect.age > 0.38 and insect.age < insect.energy - 0.29
+
+
+func remove(id: int) -> bool:
+	for i in swarm.size():
+		if swarm[i].id == id and visible_fly(swarm[i]):
+			swarm[i] = recruit(0.0)
+			return true
+	return false
+
+
+func prey_at(origin: Vector3, reach: float) -> int:
+	var bank: Vector3 = get_parent().global_position
+	var best := reach * reach
+	var selected := -1
+	for insect in swarm:
+		if not visible_fly(insect):
+			continue
+		var distance := (bank + render_point(insect)).distance_squared_to(origin)
+		if distance < best:
+			best = distance
+			selected = insect.id
+	return selected
+
+
+func prey_position(id: int) -> Vector3:
+	var prey := point(id)
+	return get_parent().global_position + prey if prey != Vector3.INF else Vector3.INF
+
+
+func take_prey(id: int, origin: Vector3, reach: float) -> bool:
+	return prey_position(id).distance_squared_to(origin) <= reach * reach and remove(id)
+
+
+func _ready() -> void:
+	get_viewport().size_changed.connect(queue_redraw)
 
 
 func _draw() -> void:
 	var camera := get_viewport().get_camera_3d()
 	if not camera or not enabled:
 		return
+	var grid := preload("res://world/pixel_view.gd").detail_scale(camera) * 0.72
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE * grid)
 	var bank: Vector3 = get_parent().global_position
-	for i in COUNT:
-		if not alive(now, i):
+	for insect in swarm:
+		if not visible_fly(insect):
 			continue
-		var age := fposmod(now + i * 2.25, LIFE)
-		var point := flight(now, i)
-		var dodge := 0.0
-		if i == target and not hit and now > contact:
-			# Startled prey flicks away from the tongue and rejoins its arc.
-			var age_after := now - contact
-			dodge = smoothstep(0.0, 0.26, age_after) * (1.0 - smoothstep(0.37, 1.04, age_after))
-			point += Vector3(signf(aim.x - 0.7) * 0.78, 0.46, 0.12) * dodge
-		var pos := camera.unproject_position(bank + point).round()
-		var fade := smoothstep(0.35, 1.1, minf(age, LIFE - age))
-		var close := smoothstep(-1.1, -0.42, now - contact) if target == i else 0.0
-		if not hit:
-			close *= 1.0 - smoothstep(0.51, 0.96, now - contact)
-		var pulse := 0.53 + 0.46 * sin(now * 4.5 + i * 2.36)
-		spark(pos, lerpf(pulse, 1.0, dodge) * fade, i, close * fade)
-	if tongue <= 0:
+		var pos := camera.unproject_position(bank + render_point(insect)) / grid
+		var fade := smoothstep(0.35, 1.10, minf(insect.age, insect.energy - insect.age))
+		var close := smoothstep(-WINDUP, -0.21, now - contact) if target == insect.id else 0.0
+		close *= 1.0 - smoothstep(0.24, 0.83, now - contact)
+		var pulse := 0.61 + 0.38 * sin(now * 4.5 + insect.id * 2.36)
+		spark(pos, pulse * fade, insect.id, close * fade)
+	if tongue <= 0.0:
 		return
-	var base := camera.unproject_position(mouth)
-	var tip := base.lerp(camera.unproject_position(bank + aim), tongue)
+	var base := camera.unproject_position(mouth) / grid
+	var tip := base.lerp(camera.unproject_position(bank + aim) / grid, tongue)
 	var mid := base.lerp(tip, 0.48) + Vector2.DOWN * sin(tongue * PI) * 2.0
 	draw_polyline(PackedVector2Array([base, mid, tip]), Color("722e3c"), 1.85)
 	draw_polyline(PackedVector2Array([base, mid, tip]), Color("ff9683"), 1.0)
-	draw_rect(Rect2(tip.round() - Vector2.ONE, Vector2(2, 2)), Color("ffb293"))
+	draw_rect(Rect2(tip - Vector2.ONE, Vector2(2, 2)), Color("ffb293"))
 	if hit and now >= contact:
-		spark(tip.round(), 0.97 * tongue, target, smoothstep(0.03, 0.31, tongue))
-
+		spark(tip, 0.97 * tongue, target, smoothstep(0.03, 0.31, tongue))
 
 func spark(pos: Vector2, glow: float, i: int, close: float) -> void:
-	draw_circle(pos, 3.4, Color(1.0, 0.88, 0.17, 0.16 * glow))
-	draw_circle(pos, 2.2, Color(1.0, 0.86, 0.20, 0.26 * glow))
-	if sin(now * 32.0 + i) > 0:
-		draw_rect(Rect2(pos - Vector2(1, 1), Vector2(3, 1)), Color(0.93, 1, 0.93, 0.78 * glow))
-	draw_rect(Rect2(pos, Vector2(2, 1)), Color("474828"))
-	draw_rect(Rect2(pos - Vector2(1, 0), Vector2(1, 1)), Color("ffdc44").lerp(Color("fffed4"), glow))
-
-
-	if close > 0.0:
-		# The wings, charcoal head and yellow lantern follow the tip as
-		# a single silhouette. The tucked wings stop beating at impact.
-		var ink := Color(0.102, 0.165, 0.145, close)
-		var lamp := Color(1.0, 0.95, 0.31, close)
-		var wing := Color(0.88, 1.0, 0.96, close)
-		var folded := now >= contact and hit
-		var up := int(sin(now * 30.0 + i) > 0.0)
-		draw_rect(Rect2(pos - Vector2(1, 1), Vector2(3, 3)), ink)
-		draw_rect(Rect2(pos + Vector2(1, -1), Vector2(2, 2)), ink)
-		draw_rect(Rect2(pos - Vector2(2, 0), Vector2(2, 2)), lamp)
-		if folded:
-			draw_rect(Rect2(pos - Vector2(2, 1), Vector2(2, 1)), wing)
-		else:
-			draw_rect(Rect2(pos - Vector2(2, 1 + up), Vector2(2, 1)), wing)
-			draw_rect(Rect2(pos + Vector2(1, -2 - up), Vector2(1 + up, 1)), wing)
+	# Keep a small flying insect for daytime hunting. Its lantern comes on at dusk.
+	var lamp := Color("524631").lerp(Color("ffda48").lerp(Color("fffedf"), glow), darkness)
+	var radius := 0.87 + 0.22 * glow + 0.25 * close
+	var ink := Color("383421")
+	var folded := now >= contact and hit and i == target
+	var reach := 0.0 if folded else 0.5 + 0.5 * sin(now * 38.0 + i)
+	var center := pos + Vector2(0.46, 0)
+	if darkness > 0.02:
+		for ring in range(6, 0, -1):
+			var opacity := glow * darkness * (0.136 - 0.02 * ring)
+			draw_circle(pos, radius * (0.82 + 0.54 * ring), Color(1.0, 0.88, 0.16, opacity))
+	draw_line(pos - Vector2(radius, 0), pos + Vector2(radius, 0), ink, radius * 1.46)
+	draw_circle(pos + Vector2(radius, -0.18), radius * 0.63, ink)
+	for side in [-1, 1]:
+		var wing := Vector2(side * (1.34 - 0.52 * reach), -0.45 - 1.48 * reach)
+		draw_line(center, center + wing * radius, Color(0.84, 1, 0.94, 0.48 + 0.33 * glow), 0.57 * radius)
+	draw_circle(pos - Vector2(radius * 0.86, 0), radius * 0.88, lamp)

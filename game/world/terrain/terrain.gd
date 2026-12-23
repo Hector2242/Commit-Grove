@@ -21,6 +21,7 @@ var height_texture: ImageTexture
 
 func _ready() -> void:
 	load_heights(load(HEIGHTMAP_PATH))
+	preload("res://world/ecology/brook.gd").cut(self)
 	mesh = build_mesh()
 	var image := Image.create_from_data(columns, rows, false, Image.FORMAT_RF, heights.to_byte_array())
 	height_texture = ImageTexture.create_from_image(image)

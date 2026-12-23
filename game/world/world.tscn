@@ -22,12 +22,15 @@
 [ext_resource type="Texture2D" path="res://art/textures/rock.png" id="rock_texture"]
 
 [sub_resource type="ShaderMaterial" id="sky_material"]
+resource_local_to_scene = true
 shader = ExtResource("sky_shader")
 
 [sub_resource type="Sky" id="sky"]
+resource_local_to_scene = true
 sky_material = SubResource("sky_material")
 
 [sub_resource type="Environment" id="environment"]
+resource_local_to_scene = true
 background_mode = 2
 sky = SubResource("sky")
 ambient_light_source = 2
@@ -80,7 +83,7 @@ render_priority = 2
 script = ExtResource("world_script")
 
 [node name="Camera" type="Camera3D" parent="."]
-position = Vector3(0, 12, 27)
+position = Vector3(0, 12, 30.65)
 rotation_degrees = Vector3(-17.5, 0, 0)
 current = true
 fov = 33.0

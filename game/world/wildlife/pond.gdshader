@@ -1,4 +1,5 @@
 shader_type spatial;
+#include "res://world/shaders/daylight.gdshaderinc"
 render_mode unshaded, cull_disabled, blend_mix;
 #include "res://world/shaders/palette.gdshaderinc"
 
@@ -35,4 +36,5 @@ void fragment() {
 	} else {
 		discard;
 	}
+	ALBEDO *= sky_fill();
 }

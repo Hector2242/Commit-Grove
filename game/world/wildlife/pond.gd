@@ -12,7 +12,17 @@ var pads: Array[MeshInstance3D] = []
 var period: float
 var pattern: int
 var splash := 0.0
-var choices := {}
+var rng := RandomNumberGenerator.new()
+var last_pose := -1.0
+var hop_from := 0
+var hop_to := 0
+var hop_start := 0.0
+var facing := 0.0
+var planned := -1
+var plan_at := INF
+var last_landing := 0.0
+var browse_at := 0.0
+var visited := [0.0, -INF, -INF, -INF]
 var flies := preload("res://world/wildlife/fireflies.gd").new()
 
 
@@ -36,7 +46,7 @@ func setup(origin: Vector2, spacing: Vector2, size: float, delay: float, session
 	for i in layout.size():
 		var pad := MeshInstance3D.new()
 		var plane := PlaneMesh.new()
-		plane.size = Vector2.ONE * 2.93 * size
+		plane.size = Vector2.ONE * 3.38 * size
 		pad.mesh = plane
 		pad.position = Vector3(layout[i].x, 0.0, layout[i].y)
 		pad.rotation.y = 1.3 * i
@@ -49,66 +59,87 @@ func setup(origin: Vector2, spacing: Vector2, size: float, delay: float, session
 		pad.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		pads.append(pad)
 		add_child(pad)
+		flies.habitat.append(pad.position)
 
 
-# Alternate opposite pairs of corners. Each hop has two valid landing
-# sites, with occasional quick follow-up leaps and longer rests.
-func destination(n: int) -> int:
-	if n < 2:
-		return n
-	# Choose between the two reachable corners by the insects approaching
-	# each one. Vary the preference so a quiet pad can still get a visit.
-	if choices.has(n):
-		return choices[n]
-	var first := n % 2
-	var time := jump_time(n - 1) + 2.9
-	var score := float(hash(Vector2i(pattern, n)) % 100) / 90.0 - 0.55
-	for i in flies.COUNT:
-		if not flies.enabled:
-			break
-		var p := flies.flight(time, i)
-		p.y = 0.0
-		var a := pads[first].position
-		var b := pads[first + 2].position
-		a.y = 0.0
-		b.y = 0.0
-		score += maxf(0.0, 1.5 - b.distance_to(p)) - maxf(0.0, 1.5 - a.distance_to(p))
-	if choices.size() >= 8:
-		choices.erase(choices.keys()[0])
-	choices[n] = first + (2 if score > 0 else 0)
-	return choices[n]
-
-
-func jump_time(n: int) -> float:
-	var jitter := (hash(Vector2i(n, pattern)) % 1000) * 0.00046 - 0.23
-	return period * (n + (jitter if n > 0 else 0.0))
+func choose_landing(now: float, alarm: float) -> int:
+	var here := pads[hop_to].position
+	var candidate := hop_to
+	var best := -INF
+	var hunger := smoothstep(2.0, 12.0, now - flies.last_meal)
+	for i in pads.size():
+		var pad := pads[i].position
+		var score := -0.16 * here.distance_to(pad)
+		for insect in flies.swarm:
+			if flies.visible_fly(insect):
+				var offset: Vector3 = (insect.point + insect.velocity * 0.42) - pad
+				score += maxf(0.0, 1.55 - offset.length()) * hunger
+		score -= 0.46 / (0.48 + maxf(0.0, now - visited[i]) * 0.16)
+		score += rng.randf_range(-0.18, 0.18)
+		if i == hop_to:
+			score += 0.22 + (1.0 - hunger) * 0.55 - alarm * 0.8
+		elif now - last_landing < period * 0.50 and alarm < 0.6:
+			continue
+		if score > best:
+			candidate = i
+			best = score
+	return candidate
 
 
 func pose(time: float, listen := 0.0) -> void:
-	var jump := floori(time / period)
-	if time < jump_time(jump):
-		jump -= 1
-	elif time >= jump_time(jump + 1):
-		jump += 1
-	var from := destination(jump)
-	var to := destination(jump + 1)
-	var after := destination(jump + 2)
-	var u := time - jump_time(jump)
+	var reset := last_pose < 0.0 or time < last_pose
+	if reset:
+		rng.seed = pattern
+		hop_from = 0
+		hop_to = 0
+		hop_start = time - 6.0
+		facing = rng.randf_range(-PI, PI)
+		planned = -1
+		plan_at = INF
+		last_landing = time
+		browse_at = time + 0.8
+		visited = [time, -INF, -INF, -INF]
+	last_pose = time
+	if planned >= 0 and time >= plan_at:
+		hop_from = hop_to
+		hop_to = planned
+		hop_start = plan_at
+		var delta := pads[hop_to].position - pads[hop_from].position
+		facing = atan2(delta.x, delta.z)
+		planned = -1
+		plan_at = INF
+	var from := hop_from
+	var to := hop_to
+	var u := time - hop_start
 	var sign_x := 1.0 if pads[to].position.x >= pads[from].position.x else -1.0
 	var span := Vector2(pads[to].position.x - pads[from].position.x, pads[to].position.z - pads[from].position.z)
 	var flight := 0.347 + 0.117 * span.length()
 	var land := u - TAKEOFF - flight
+	var grounded := land > 0.58
+	if from != to and land >= 0.0 and last_landing < hop_start:
+		last_landing = hop_start + TAKEOFF + flight
+		visited[to] = last_landing
 	splash = smoothstep(0.0, 0.48, land) * (1.0 - smoothstep(1.12, 2.11, land))
 	var t := clampf((u - TAKEOFF) / flight, 0.0, 1.0)
-	var heading := atan2(span.x, span.y)
-	flies.hunt(jump, pads[to].position, heading, time - u, jump_time(jump + 1))
-	flies.track(time, pads[to].position, heading)
-	var next := pads[after].position - pads[to].position
-	var turn := angle_difference(heading, atan2(next.x, next.z))
-	if after == from:
-		turn = -sign_x * PI
+	var heading := facing
+	var hunger := smoothstep(2.0, 12.0, time - flies.last_meal)
+	var observed_mouth := to_local(flies.mouth) if grounded and not reset else pads[to].position + Vector3.UP * 0.20
+	flies.advance(time, observed_mouth, heading, grounded and planned < 0, hunger)
+	if grounded and planned < 0 and time >= browse_at and (flies.contact == INF or time > flies.contact + 0.84):
+		browse_at = time + rng.randf_range(0.47, 1.15)
+		planned = choose_landing(time, listen)
+		if planned != to:
+			plan_at = time + TURN_START
+		else:
+			planned = -1
+	var turn := 0.0
+	if planned >= 0:
+		var next := pads[planned].position - pads[to].position
+		turn = angle_difference(heading, atan2(next.x, next.z))
+		if planned == from:
+			turn = -sign_x * PI
 	var arc := 4.0 * t * (1.0 - t)
-	var height := 0.79 + span.length() * 0.14
+	var height := 0.54 + span.length() * 0.16
 	var yaw := heading
 	var tip := arc * lerpf(-0.93, 0.88, t)
 	var offset := Vector3.ZERO
@@ -117,7 +148,7 @@ func pose(time: float, listen := 0.0) -> void:
 	var reach := smoothstep(0.37, 0.78, t) * (1.0 - smoothstep(0.0, 0.11, land))
 	var impact := cushion(land)
 	var dip := rebound(land)
-	var turn_time := time - jump_time(jump + 1) + TURN_START
+	var turn_time := time - plan_at + TURN_START if planned >= 0 else -10.0
 	var alert := listen * smoothstep(0.54, 0.83, land) * (1.0 - smoothstep(-0.6, -0.3, turn_time))
 	var hunting := smoothstep(-0.88, -0.30, time - flies.contact) * (1.0 - smoothstep(0.28, 0.78, time - flies.contact))
 	load += 0.58 * alert * (1.0 - hunting) + 0.38 * hunting * (1.0 - flies.lean)
@@ -160,7 +191,8 @@ func pose(time: float, listen := 0.0) -> void:
 	for i in pads.size():
 		if i != from and i != to:
 			rock_pad(i, time, -1.0, 0.0)
-	rock_pad(from, time, departure, rebound(departure) * 0.58)
+	if from != to:
+		rock_pad(from, time, departure, rebound(departure) * 0.58)
 	rock_pad(to, time, ripple, dip)
 	for i in pads.size():
 		var shade := (1.0 - smoothstep(0.0, 0.19, t)) if i == from else 0.0
@@ -170,7 +202,7 @@ func pose(time: float, listen := 0.0) -> void:
 	frog.position = pads[from].position.lerp(pads[to].position, t) + offset
 	frog.position.y += 0.015 + height * arc
 	var balance := smoothstep(-0.12, 0.10, turn_time) * (1.0 - smoothstep(1.29, 1.51, turn_time))
-	frog.rotation = Vector3(tip - 0.14 * balance + 0.17 * impact + 0.10 * load, yaw, -sign_x * 0.071 * sin(turn_time * 7.0) * balance)
+	frog.rotation = Vector3(tip - 0.14 * balance + 0.17 * impact + 0.10 * load, yaw, -sign_x * 0.071 * sin(maxf(-10.0, turn_time) * 7.0) * balance)
 	skin.set_shader_parameter("kick", kick)
 	var fold := smoothstep(0.36, 0.72, t) * (1.0 - smoothstep(-flight * 0.38, 0.055, land))
 	legs.pose(kick, fold, sign_x, reach, load + impact)
@@ -183,6 +215,7 @@ func pose(time: float, listen := 0.0) -> void:
 	skin.set_shader_parameter("gulp", flies.gulp)
 	skin.set_shader_parameter("snap", flies.lean)
 	flies.mouth = frog.to_global(Vector3(0.0, 0.39, 0.427 + thrust).rotated(Vector3.UP, 0.32 * flies.look))
+	flies.finish_strike(to_local(flies.mouth))
 	var blink := 1.0 - smoothstep(0.0, 0.065, absf(fmod(time, 3.7) - 1.6))
 	skin.set_shader_parameter("blink", maxf(blink, swallow))
 

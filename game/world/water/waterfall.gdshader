@@ -2,6 +2,8 @@ shader_type spatial;
 render_mode unshaded, cull_disabled, blend_mix;
 #include "res://world/shaders/palette.gdshaderinc"
 #include "res://world/shaders/noise.gdshaderinc"
+#include "res://world/shaders/daylight.gdshaderinc"
+#include "res://world/water/moonwater.gdshaderinc"
 global uniform float world_time;
 
 // UV.y follows travel time along the stream. The crest is zero.
@@ -22,25 +24,36 @@ bool spray(float x, float y, float t) {
 }
 
 void fragment() {
-	float t = floor(world_time * 12.0) / 12.0;
+	float t = world_time;
 	float y = UV.y;
 	float x = UV.x;
 	float side = min(x, 1.0 - x);
-	float lane = floor(x * 13.0);
-	float seed = hash(vec2(lane, 0.0));
-	float flow = fract(3.1 * y - t * (0.94 + seed * 0.52) + seed * 3.0);
-	float flicker = hash(vec2(lane, floor(30.0 * y - 8.0 * t)));
-	float fringe = 0.015 + 0.034 * flicker;
+	// UV.y measures time in free fall. Carry ribbons continuously across
+	// the crest, with fine filaments moving a little faster than the sheet.
+	float drop = y - t*0.365;
+	float bend = value_noise(vec2(x*4.,drop*3.));
+	float lane = x*12. + 0.55*(bend-0.5);
+	float flow = value_noise(vec2(lane,drop*6.4));
+	float threads = value_noise(vec2(lane*2.45, (y-t*0.427)*11.1));
+	float foam = value_noise(vec2(lane*1.7,drop*24.));
+	float fringe = 0.018 + 0.033*threads;
 	if (side < fringe && (y < 0.92 || !spray(x, y, t))) discard;
-	int shade = flow < 0.27 ? 6 : (flow < 0.7 ? 5 : 4);
+	float streak = 0.74*flow + 0.26*threads;
+	float shade = 4.0 + smoothstep(0.31,0.39,streak) + smoothstep(0.55,0.63,streak);
 	if (y < 0.0) {
-		// The banks occlude this section, making the channel widen naturally.
-		shade = flow < 0.21 ? 5 : 3;
-		if (y < -0.10) shade = max(2, shade - 1);
+		shade = mix(2.45+1.8*smoothstep(0.42,0.61,streak),shade,smoothstep(-0.12,0.,y));
 	}
-	if (abs(y + 0.006) < 0.024 + seed * 0.058) shade = flow < 0.65 ? 7 : 6;
-	if (side < 0.13) shade = min(shade, 3);
-	if (y > 0.89 && flicker < (y - 0.89) * 8.0) shade = 7;
-	ALBEDO = pal(WATER, side < fringe ? 7 : shade);
+	float crest = 1.-smoothstep(0.018,0.042,abs(y+0.01)-0.037*threads);
+	shade = mix(shade,6.+smoothstep(0.38,0.58,foam),crest);
+	shade = mix(min(shade,3.15),shade,smoothstep(0.052,0.139,side));
+	shade = mix(shade,7.,smoothstep(0.90,0.96,y+0.105*(foam-0.5)));
+	if (side < fringe) shade = 7.;
+	float edge = smoothstep(0.3,1.0,x + 0.12*sin(y*9.7-t*1.48));
+	int band = int(shade);
+	vec3 spray_color = mix(pal(WATER,band),pal(WATER,min(7,band+1)),fract(shade));
+	vec3 silver = moonwater((shade-3.)*0.25,(0.15+0.85*edge)*smoothstep(5.25,5.94,shade));
+	vec3 sunlight = spray_color * mix(vec3(1.0),vec3(1.01,0.797,0.666),grove_phase.z);
+	sunlight += vec3(0.142,0.032,0.047)*grove_phase.y;
+	ALBEDO = mix(silver,sunlight,grove_phase.x);
 	ALPHA = 0.97;
 }

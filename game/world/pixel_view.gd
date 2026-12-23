@@ -5,17 +5,22 @@ extends SubViewportContainer
 
 ## Rows of world pixels to aim for. The real count lands close to this.
 @export var target_rows := 270
+var display_size := Vector2i.ZERO
 
 @onready var view: SubViewport = $View
 
 
 func _ready() -> void:
-	get_window().size_changed.connect(fit)
+	# Desktop tiles use explicit monitor bounds, independent of window resizes.
+	if display_size == Vector2i.ZERO:
+		get_window().size_changed.connect(fit)
 	fit()
 
 
 func fit() -> void:
-	if get_window().size.x > 0 and get_window().size.y > 0:
+	if display_size != Vector2i.ZERO:
+		fit_to(display_size)
+	elif get_window().size.x > 0 and get_window().size.y > 0:
 		fit_to(get_window().size)
 
 
@@ -29,8 +34,10 @@ func fit_to(screen: Vector2i) -> void:
 	var half_angle := clampf(rad_to_deg(atan(0.443 / aspect)), 16.5, 75.0)
 	var pitch := minf(17.5 - 0.62 * (half_angle - 16.5), 42.0 - half_angle)
 	var camera: Camera3D = $View/World/Camera
+	# Tilt slightly toward the ridge without changing the design grid or sprite sizes.
+	var rise := 3.94 * (1.0 - smoothstep(16.5, 26.5, half_angle))
 	camera.fov = 2.0 * half_angle
-	camera.rotation_degrees.x = -pitch
+	camera.rotation_degrees.x = -pitch + rise
 	var sky: ShaderMaterial = $View/World/Environment.environment.sky.sky_material
 	sky.set_shader_parameter("high_sky", smoothstep(16.5, 21.0, half_angle))
 	view.size = dimensions
@@ -39,8 +46,17 @@ func fit_to(screen: Vector2i) -> void:
 	scale = Vector2.ONE * pixel / get_viewport().get_stretch_transform().get_scale()
 
 
+## Project the same design grid as a 270-row, 33 degree camera. This also
+## follows the wider vertical lens on portrait displays.
+static func detail_scale(camera: Camera3D) -> float:
+	var height := camera.get_viewport().get_visible_rect().size.y
+	return height / 270.0 * tan(deg_to_rad(16.5)) / tan(deg_to_rad(camera.fov * 0.5))
+
+
 ## How many screen pixels wide one world pixel is.
 static func pixel_size(screen: Vector2i, rows: int) -> int:
+	if rows <= 0:
+		return 1 # Native resolution.
 	var reference := minf(screen.y, screen.x / 1.5)
 	return maxi(1, roundi(reference / rows))
 

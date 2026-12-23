@@ -31,11 +31,23 @@ func _init(sk: Skeleton3D, rig: Transform3D, foreleg: bool, left: bool) -> void:
 	delay = (0.0 if left else 0.5) + (0.22 if front else 0.0)
 
 
-func plant(sk: Skeleton3D, trail: RefCounted, n: float, size: float, rig: Transform3D) -> void:
-	var mark: Vector4 = trail.foot(n, offset * size, delay, 0.60, size * (0.455 if front else 0.406))
+func plant(sk: Skeleton3D, trail: RefCounted, n: float, size: float, rig: Transform3D) -> Vector4:
+	var mark: Vector4 = trail.foot(n, offset * size, delay, 0.60, size * (0.335 if front else 0.292))
 	var ankle_world := Vector3(mark.x, mark.y + 0.31486 * size, mark.z)
 	var target := rig * sk.to_local(ankle_world)
-	if not front:
+	var swing := clampf((fposmod(n - delay, 1.0) - 0.60) / 0.40, 0.0, 1.0)
+	var lift := mark.y - float(trail.terrain.height_at(mark.x, mark.z))
+	if front:
+		# A short supporting step loads the shoulder blade. Let it glide
+		# up along the ribs rather than taking the full bend at the wrist.
+		var socket := rig * sk.get_bone_global_pose(upper)
+		var slack := upper_length + lower_length - socket.origin.distance_to(target)
+		var support := 1.0 - smoothstep(0.0, size * 0.30, lift)
+		var glide := rig * sk.get_bone_global_pose(thigh)
+		glide.origin.y += (0.042 + 0.078 * support) * smoothstep(0.0, 0.32, slack)
+		glide.origin.z += 0.086 * tanh(1.6 * (target.z - socket.origin.z))
+		sk.set_bone_global_pose(thigh, rig.affine_inverse() * glide)
+	else:
 		# Let the stifle follow the hoof before solving the hock. Without
 		# this third joint a long trailing step straightens the entire leg.
 		var rump := rig * sk.get_bone_global_pose(thigh)
@@ -54,21 +66,25 @@ func plant(sk: Skeleton3D, trail: RefCounted, n: float, size: float, rig: Transf
 	var pole := Vector3.BACK if front else Vector3.FORWARD
 	var flex := pole.slide(axis).normalized()
 	var along := (upper_length ** 2 + reach ** 2 - lower_length ** 2) / (2.0 * reach)
-	var bend := sqrt(maxf(0.0, upper_length ** 2 - along ** 2) + (0.008 if front else 0.092))
+	# Ease into extension. A hard clamp on the squared height makes
+	# the knee pop forward on the very first frame after full reach.
+	var height_sq := upper_length ** 2 - along ** 2
+	var cushion := 0.066 if front else 0.083
+	var soft_height := 0.5 * (height_sq + sqrt(height_sq * height_sq + cushion * cushion))
+	var bend := sqrt(soft_height + (0.004 if front else 0.062))
 	var knee := hip.origin + axis * along + flex * bend
 	hip.basis = align_y(hip.basis, knee - hip.origin)
 	shin.origin = knee
 	shin.basis = align_y(shin.basis, target - knee)
 	var ankle_pose := Transform3D(bind, target)
 	var model_basis := (sk.global_basis * rig.basis.inverse()).orthonormalized()
-	var swing := clampf((fposmod(n - delay, 1.0) - 0.60) / 0.40, 0.0, 1.0)
-	var lift := mark.y - float(trail.terrain.height_at(mark.x, mark.z))
-	var roll := 0.87 * sin(PI * (swing + 0.12 * sin(PI * swing))) * smoothstep(0.0, size * 0.20, lift)
+	var roll := 0.61 * sin(PI * (swing + 0.085 * sin(PI * swing))) * smoothstep(0.0, size * 0.16, lift)
 	ankle_pose.basis = model_basis.inverse() * Basis(Vector3.UP, mark.w) * Basis(Vector3.RIGHT, roll) * bind
 	var inv := rig.affine_inverse()
 	sk.set_bone_global_pose(upper, inv * hip)
 	sk.set_bone_global_pose(lower, inv * shin)
 	sk.set_bone_global_pose(ankle, inv * ankle_pose)
+	return mark
 
 
 func align_y(basis: Basis, direction: Vector3) -> Basis:

@@ -71,5 +71,8 @@ void fragment() {
 		if (COLOR.r > 0.5) coat = pal(EARTH, 5);
 	}
 	ALBEDO = coat * 0.60;
-	EMISSION = coat * 0.57;
+	EMISSION = coat * 0.57 * sky_fill();
+	float night = 1.0 - grove_phase.x;
+	float night_rim = smoothstep(0.16,0.78, dot(NORMAL, normalize(vec3(0.32,0.91,-0.36))));
+	EMISSION += night * (vec3(0.026,0.034,0.066) + vec3(0.093,0.15,0.245) * night_rim * grove_orbit.w);
 }

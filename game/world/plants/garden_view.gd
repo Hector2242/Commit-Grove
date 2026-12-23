@@ -6,7 +6,7 @@ extends Node3D
 const Garden := preload("res://garden.gd")
 const TreeView := preload("res://world/plants/tree_view.gd")
 const PlantKit := preload("res://world/plants/plant_kit.gd")
-const GROW_SECONDS := 0.8
+const GROW_SECONDS := 1.65
 const FLIGHT_SECONDS := 1.6
 ## Limit visible flights, even during a multi-day import.
 const MAX_FLIGHTS := 3
@@ -18,8 +18,12 @@ var garden: RefCounted
 var trees := {}
 ## The stage each flower showed last time, by plant id.
 var flower_stages := {}
-## Seconds each growing flower has been growing, by plant id.
+## All the flowers in one commit share the same clock.
+var growth_time := 0.0
 var growing := {}
+# Cache only the instance slots that are changing. Seed landings may
+# reassign slots, so draw_flowers refreshes this list with each batch.
+var moving: Array = []
 ## Plants whose seed is still in the air.
 var flying := {}
 ## MultiMesh layers by mesh and material.
@@ -28,6 +32,7 @@ var layers := {}
 
 func show_garden(new_garden: RefCounted, main_species: String, landed: Array, animate: bool) -> void:
 	clear_flights()
+	growth_time = 0.0
 	growing.clear()
 	if new_garden != garden:
 		for tree in trees.values():
@@ -42,7 +47,7 @@ func show_garden(new_garden: RefCounted, main_species: String, landed: Array, an
 		else:
 			var stage := Garden.flower_stage(plant.age(garden.day))
 			if animate and flower_stages.get(plant.id, stage) != stage:
-				growing[plant.id] = 0.0
+				growing[plant.id] = true
 			flower_stages[plant.id] = stage
 	if animate:
 		var choices := []
@@ -78,14 +83,13 @@ func show_tree(plant, main_species: String, animate: bool) -> void:
 
 ## Writes every flower into the layer for its stage's meshes. Unused layers are emptied.
 func draw_flowers() -> void:
+	moving.clear()
 	var batches := {}
 	for plant in garden.plants:
 		if plant.kind != "flower" or flying.has(plant.id):
 			continue
 		var stage: String = flower_stages[plant.id]
 		var size := (0.85 + 0.3 * randomish(plant.id + 7)) * (LEAVES_SIZE if stage == "leaves" else 1.0)
-		if growing.has(plant.id):
-			size *= lerpf(0.35, 1.0, ease(growing[plant.id] / GROW_SECONDS, 0.5))
 		# Keep the flowers, with shorter stems along the bear's path.
 		var path := Vector2(clampf(plant.spot.x, -3.5, 2.6), -11.4)
 		size *= lerpf(0.38, 1.0, smoothstep(0.80, 1.48, plant.spot.distance_to(path)))
@@ -94,7 +98,7 @@ func draw_flowers() -> void:
 			var key := "%d:%d" % [part[0].get_instance_id(), part[1].get_instance_id()]
 			if not batches.has(key):
 				batches[key] = [part[0], part[1], []]
-			batches[key][2].append(place)
+			batches[key][2].append([plant.id, place])
 	for key in layers:
 		if not batches.has(key):
 			layers[key].multimesh.instance_count = 0
@@ -112,7 +116,35 @@ func draw_flowers() -> void:
 		var places: Array = batches[key][2]
 		layer.multimesh.instance_count = places.size()
 		for i in places.size():
-			layer.multimesh.set_instance_transform(i, places[i])
+			var id: int = places[i][0]
+			var transform_at_root: Transform3D = places[i][1]
+			if not growing.has(id):
+				layer.multimesh.set_instance_transform(i, transform_at_root)
+				continue
+			var bounds := layer.multimesh.mesh.get_aabb()
+			var pivot := bounds.get_center() if bounds.position.y > 0.2 else Vector3.ZERO
+			moving.append([layer.multimesh, i, transform_at_root, id, pivot])
+	animate_flowers()
+
+
+func animate_flowers() -> void:
+	for slot in moving:
+		var id: int = slot[3]
+		var start: Transform3D = slot[2]
+		var center: Vector3 = slot[4]
+		var t := growth_time / GROW_SECONDS
+		var bloom: bool = flower_stages[id] == "bloom"
+		var height := lerpf(LEAVES_SIZE if bloom else 0.38, 1.0, smoothstep(0.0, 0.74, t))
+		var spread := lerpf(LEAVES_SIZE if bloom else 0.24, 1.0, smoothstep(0.07, 0.94, t))
+		var stem := Vector3(spread, height, spread)
+		var size := stem
+		# Raise the head with the stem. Only unfold its petals after the
+		# stem is nearly at full height. Delay neighbouring blooms slightly.
+		if center != Vector3.ZERO:
+			var open := smoothstep(0.35 + 0.2 * randomish(id), 1.0, t)
+			size = Vector3(open, sqrt(open), open).max(Vector3.ONE * 0.005)
+		var pose := Transform3D(Basis.from_scale(size), center * (stem - size))
+		slot[0].set_instance_transform(slot[1], start * pose)
 
 
 ## A seed arcs from its parent's flower or crown to where it landed, then waits there to sprout.
@@ -148,11 +180,11 @@ func clear_flights() -> void:
 func _process(delta: float) -> void:
 	if growing.is_empty():
 		return
-	for id in growing.keys():
-		growing[id] += delta
-		if growing[id] >= GROW_SECONDS:
-			growing.erase(id)
-	draw_flowers()
+	growth_time += delta
+	animate_flowers()
+	if growth_time >= GROW_SECONDS:
+		growing.clear()
+		moving.clear()
 
 
 func plant_by_id(id: int):

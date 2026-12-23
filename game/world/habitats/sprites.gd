@@ -1,6 +1,6 @@
 extends RefCounted
-## Hand-drawn pixel tiles for the three banks. Each string is one row of a tile.
-## Dots are transparent. Draw from this in-memory set at native viewport resolution.
+## Shared palette ramps for the living banks and the field cards.
+## Dots are transparent.
 ## Palette order: outline, shadow, midtone, sunlit edge, highlight, two accent colors.
 const GREENS := "163733 265440 50823b 93bb46 d2de6b 376b45 76ad45"
 const FLOWERS := [
@@ -32,6 +32,7 @@ const VISITORS := [
 	 "131d39 2746a1 158ddf 44dbff afffff 7dc1fa e4ffff"]
 ]
 
+# The collectible field cards retain the original flat miniature artwork.
 const ROSETTE := [
 	".44....3....",
 	"..334..34...",
@@ -58,57 +59,11 @@ const SPEARS := [
 	"....12221..",
 	"....01110..",
 ]
-const BUD := [".4.", "343", "232", ".1."]
 const FLOWER := [
 	["..3.4..", ".32434.", "4336343", "3255632", ".23533.", ".31214.", "...1..."],
 	["..44...", ".43443.", "4324343", "3233432", "2323223", "1232321", ".11211.", "...0..."],
 	["...44....", "..343.4..", "..32343..", "4.2132..4", "433641343", ".2356432.", ".2111321.", "11.232.1.", "...121...", "....1...."]
 ]
-# Three distinct wing poses for each species. Last frame is a settled visitor.
-const INSECT := [
-	[
-		[".00.........00.", "06200.0.0.00260", "023320.0.023320", "032433000334230", ".0333200032330.", ".0622300032260.", "..00000000000..", "..06220002260..", "..03230.03230..", "...060...060...", "....0.....0...."],
-		["....0.....0....", "...0600.0060...", "...023000320...", "...033000330...", "....0230320....", "....0630360....", ".....00000.....", "....0260620....", "....032.230....", ".....0...0....."],
-		["...............", "...............", ".......00000...", "......0333260..", ".....0323300...", "..0.03320060...", "...00230230....", "..00000000.....", "....0..0......."]
-	],
-	[
-		["...665.66...", "...566560.0.", "....555..0..", "..00330000..", ".0340300200.", "00230200260.", ".0120200000.", "..00000000..", "....0..0...."],
-		["............", ".........0..", "..66555.0...", "..55663000..", ".0340300200.", "00230200260.", ".0120200000.", "..00000000..", "....0..0...."],
-		["............", "............", ".........0..", "..00666000..", ".0355550200.", "00230200260.", ".0120200000.", "..00000000..", "....0..0...."]
-	],
-	[
-		["....66.......66....", "....5a6.....6a5....", ".....5b6...6b5.....", "......556.665...00.",
-		 ".......055550..0340", "0000000000000000430", ".23232323434330000.", "....00001555000....",
-		 ".......665.565.....", "......6b5..5b6.....", ".....6a5....5a6....", ".....65......56...."],
-		["...................", "...................", "...66..............", "....5a666.......00.",
-		 ".....155b6655..0340", "0000000000000000430", ".23232323434330000.", "....00001555000....",
-		 ".....66b65..5b666..", "...6a555.....55a6..", "...................", "..................."],
-		["...................", "......66.....66....", "......5a66..6a5....", ".......5b666b5..00.",
-		 "........15555..0340", "0000000000000000430", ".23232323434330000.", "....00001555000....",
-		 "......66b5..5b66...", "....66a55....55a66.", "....55.........155.", "..................."]
-	]
-]
-
-var leaves: Texture2D
-var bud: Texture2D
-var flower: Texture2D
-var guest: Array[Texture2D] = []
-
-
-func _init(zone: int, variant: int) -> void:
-	leaves = tile(SPEARS if zone == 2 else ROSETTE, GREENS)
-	bud = tile(BUD, FLOWERS[zone][variant])
-	flower = tile(FLOWER[zone], FLOWERS[zone][variant])
-	for pose: Array in INSECT[zone]:
-		# Arm's-length wing markings: glass, purple tips, amber bands, blue bars.
-		if zone == 2:
-			var bands: String = ["66", "26", "36", "13"][variant]
-			var wings := []
-			for line: String in pose:
-				wings.append(line.replace("a", bands[0]).replace("b", bands[1]))
-			guest.append(tile(wings, VISITORS[zone][variant]))
-			continue
-		guest.append(tile(pose, VISITORS[zone][variant]))
 
 
 static func tile(rows: Array, ramp: String) -> Texture2D:

@@ -9,7 +9,7 @@ const FALLS_X := -8.6
 ## Historical sightline for seed placement. Keep this point fixed across changes to the splash.
 const FALLS_SPOT := Vector2(-8.6, -13.4)
 ## The camera's position on the ground plane, as x and z. Must match the Camera node; scene_check tests it.
-const CAMERA_SPOT := Vector2(0.0, 27.0)
+const CAMERA_SPOT := Vector2(0.0, 30.65)
 ## The direction the wind blows toward, as x and z: toward the lake and a little toward the viewer.
 ## Seeds and petals drift this way, and plants bend this way.
 const WIND_DIRECTION := Vector2(-0.93, 0.36)
@@ -20,6 +20,12 @@ const DAYS_TO_FULL_MEADOW := 21
 
 ## The shared animation clock. Every animated shader reads it as the global "world_time".
 var time := 0.0
+var lighting := preload("res://world/sky/daylight.gd").new()
+var follows_primary := false
+var sky_revision := -1
+var weather := preload("res://world/ecology/weather.gd").new()
+var lanterns := preload("res://world/sky/lanterns.gd").new()
+signal light_changed(daylight: float)
 ## Stops the clock and the petals, for repeatable captures or while the wallpaper is hidden.
 var paused := false:
 	set(value):
@@ -33,6 +39,12 @@ var paused := false:
 
 func _ready() -> void:
 	add_to_group("world")
+	if not follows_primary:
+		lighting.update(time)
+	add_child(weather)
+	add_child(lanterns)
+	lanterns.setup(terrain)
+	sync_sky()
 	RenderingServer.global_shader_parameter_set("wind_direction", WIND_DIRECTION.normalized())
 	RenderingServer.global_shader_parameter_set("wind_strength", WIND_STRENGTH)
 	var lake: ShaderMaterial = $Lake.material_override
@@ -40,6 +52,7 @@ func _ready() -> void:
 	lake.set_shader_parameter("ground_area", terrain.area_vector())
 	$Forest.plant(terrain)
 	$Rocks.place(terrain)
+	add_child(preload("res://world/ecology/brook.gd").new())
 	$Meadow.plant(terrain)
 	garden_view.terrain = terrain
 
@@ -47,6 +60,7 @@ func _ready() -> void:
 ## Shows the grove after `days` earned days. `landed` lists the seeds that landed since the last call,
 ## and `animate` plays growth and seed flights instead of jumping straight to the result.
 func show_growth(days: int, species: String, garden: RefCounted, landed: Array, animate: bool) -> void:
+	lanterns.earned = days
 	terrain.material_override.set_shader_parameter("grass_cover", meadow_cover(days))
 	$Meadow.show_cover(meadow_cover(days))
 	garden_view.show_garden(garden, species, landed, animate)
@@ -57,7 +71,19 @@ static func meadow_cover(days: int) -> float:
 	return clampf(float(days) / DAYS_TO_FULL_MEADOW, 0.0, 1.0)
 
 
+func sync_sky() -> void:
+	if sky_revision != lighting.revision:
+		lighting.apply($Sun, $Environment.environment)
+		sky_revision = lighting.revision
+		light_changed.emit(lighting.phase.x)
+	lanterns.illuminate(time, 1.0 - lighting.phase.x)
+
+
 func _process(delta: float) -> void:
 	if not paused:
 		time += delta
+		if not follows_primary:
+			lighting.update(time)
+	sync_sky()
+	weather.update(time)
 	RenderingServer.global_shader_parameter_set("world_time", time)

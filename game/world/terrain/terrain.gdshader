@@ -22,6 +22,8 @@ uniform sampler2D rock_texture : filter_nearest_mipmap, repeat_enable;
 uniform float grass_cover : hint_range(0.0, 1.0) = 1.0;
 // Meters covered by one copy of a texture, measured left to right. Rock uses a bigger tile
 // because a cliff shows many copies of it at once.
+global uniform float world_time;
+uniform float snowfall = 0.;
 uniform float tile_meters = 2.5;
 uniform float rock_tile_meters = 3.5;
 // The camera looks down at a low angle, which squashes the ground on screen. Making each tile
@@ -68,6 +70,10 @@ void fragment() {
 		grass = mix(grass, pal(GRASS, 3), 0.43 * short_grass);
 		color = spread < grass_cover * 1.02 ? grass : dry;
 	}
+	if (snowfall>0.0 && height>0.13) {
+		float blanket = smoothstep(0.17,0.61,snowfall - 0.42*grain + 0.29*patches - steep);
+		color = mix(color, mix(vec3(0.28,0.41,0.61),vec3(0.75,0.85,0.93),patches),blanket);
+	}
 	ALBEDO = color;
 	if (height > 0.4) {
 		// The falling water is translucent. Keep the cliff beneath it unchanged.
@@ -75,6 +81,10 @@ void fragment() {
 		woodland(world_pos, 1.0, ALBEDO, EMISSION);
 		ALBEDO = mix(color, ALBEDO, grade);
 		EMISSION *= grade;
+	}
+	if (grove_phase.w > 0.0 && height > 0.35 && steep < 0.28 && grain > 0.986) {
+		float dew = smoothstep(0.67,0.995,sin(world_time*1.73+grain*3160.0));
+		EMISSION += vec3(0.65,0.83,0.91) * dew * grove_phase.w * grass_cover;
 	}
 	ROUGHNESS = 1.0;
 }

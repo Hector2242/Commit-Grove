@@ -85,8 +85,14 @@ func run() -> void:
 	lab.pending = PROFILE.duplicate()
 	lab.receive(events)
 	check(lab.store.revision == revision, "identical sync causes no new write")
+	lab.preview_day(150)
 	lab.pending = PROFILE.duplicate()
 	lab.receive([{"id": "e".repeat(40), "day": 20250101}])
+	check(lab.world.garden_view.garden.day == 150 and lab.garden.day == 2 and
+		Store.new(live).restore().active_days() == 2, "background sync credits only the real profile during a preview")
+	lab.preview_day(-1)
+	check(lab.world.garden_view.garden == lab.garden and lab.world.garden_view.garden.day == 2,
+		"leaving preview reveals the latest synced progress")
 	check(lab.garden.day == 2 and lab.grove.dates.keys() == [20250103, 20250101], "backfill preserves award order")
 	lab.pending = PROFILE.duplicate()
 	lab.sync_failed("offline")

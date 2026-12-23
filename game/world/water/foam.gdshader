@@ -2,11 +2,12 @@ shader_type spatial;
 render_mode unshaded, cull_disabled, blend_mix;
 #include "res://world/shaders/palette.gdshaderinc"
 #include "res://world/shaders/noise.gdshaderinc"
+#include "res://world/shaders/daylight.gdshaderinc"
 global uniform float world_time;
 
 // The main impact is opaque. Short crescents of white water move out into the pool.
 void fragment() {
-	float t = floor(world_time * 12.0) / 12.0;
+	float t = world_time;
 	vec2 p = (UV - 0.5) * 2.0;
 	float radius = length(p * vec2(1.0, 1.12));
 	vec2 cell = floor(p * vec2(26.0, 12.0));
@@ -26,4 +27,5 @@ void fragment() {
 	} else {
 		discard;
 	}
+	ALBEDO *= sky_fill() + (1.0-grove_phase.x) * vec3(0.164,0.195,0.16);
 }
