@@ -28,35 +28,41 @@ func run() -> void:
 	var ridge := Ridge.new()
 	world.add_child(ridge)
 	ridge.setup(world.terrain,41)
+	var crag = world.crag
+	crag.populate(41)
 	var goat_cells := {}
+	var ledges := {}
 	var flight_cells := {}
 	var clearance := true
 	for i in 900:
-		ridge.sample(i*0.06,272,0.9,0.2,0.0,0.0)
-		var goat: Node3D = ridge.herd[0].body
+		ridge.sample(i*0.06,272,0.9,0.2,0.0)
 		var eagle := ridge.air_threat()
-		goat_cells[Vector2i(Vector2(goat.position.x,goat.position.z)*2.0)] = true
+		crag.sample(i*0.06,272,eagle,0.0,13.0,false)
+		for goat in crag.herd:
+			goat_cells[Vector2i(Vector2(goat.at.x,goat.at.z)*2.0)] = true
+			if crag.places[goat.here].shelf:
+				ledges[goat.here] = true
 		flight_cells[Vector2i(Vector2(eagle.x,eagle.z))] = true
 		clearance = clearance and eagle.y >= world.terrain.height_at(eagle.x,eagle.z)+0.37
-	check(goat_cells.size()>7 and ridge.forage.size()>2,"goats remain mobile and browse distinct ground cells")
+	check(goat_cells.size()>20 and ledges.size()>2,"goats range over the mountain and its ledges (%d cells, %d ledges)" % [goat_cells.size(),ledges.size()])
 	check(flight_cells.size()>20 and clearance,"the eagle explores terrain with clearance")
 	for i in range(900,1150):
-		ridge.sample(i*0.06,272,0.9,0.9,1.0,0.8)
+		ridge.sample(i*0.06,272,0.9,0.9,1.0)
 	check(not ridge.air_threat().is_finite(),"the eagle leaves exposed air in a storm")
 	for seed in [0,13,137,904]:
-		ridge.session_seed = seed
-		ridge.reset(0.0)
+		crag.rng.seed = seed
+		crag.reset(0.0,13.0)
 		var gap := INF
 		var grazed := {}
 		for i in 3000:
 			var t := i*0.06
-			var rain := 0.81 if i>1800 and i<2280 else 0.0
-			ridge.sample(t,272,0.9,0.2,rain,0.0)
-			var adult: Vector3 = ridge.herd[0].body.position
-			var kid: Vector3 = ridge.herd[1].body.position
-			gap = minf(gap,adult.distance_to(kid))
-			grazed[Vector2i(Vector2(kid.x,kid.z)*2.0)] = true
-		check(gap>1.24 and grazed.size()>7,"the kid stays mobile and clear of the adult on seed %d" % seed)
+			crag.sample(t,272,Vector3.INF,0.81 if i>1800 and i<2280 else 0.0,13.0,false)
+			var kid = crag.herd[1]
+			for goat in crag.herd:
+				if goat != kid and goat.leap<0.0 and kid.leap<0.0:
+					gap = minf(gap,goat.at.distance_to(kid.at)/(goat.size+kid.size))
+			grazed[Vector2i(Vector2(kid.at.x,kid.at.z)*2.0)] = true
+		check(gap>0.45 and grazed.size()>7,"the kid keeps moving and nobody stands in it on seed %d (%.2f of their lengths)" % [seed,gap])
 
 	var plots := Habitats.new()
 	world.add_child(plots)
@@ -72,7 +78,8 @@ func run() -> void:
 	world.weather.rain = 1.0
 	for i in 100:
 		plot._process(0.06)
-	check(not plot.visible_guest and plot.mode == "hide","the butterfly abandons blossoms when rain arrives")
+	check(plot.visible_guest and not plot.flying and plot.mode == "hide" and plot.visitor_at.y < plot.bloom_at(plot.roost).y-0.1,
+		"the butterfly clings under the petals when rain arrives")
 	world.weather.rain = 0.0
 
 	var nest := Nest.new()

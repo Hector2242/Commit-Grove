@@ -109,23 +109,27 @@ func build_wing(side: float, back: Color, cap: Color) -> Node3D:
 	return wing.finish(chest,"Wing",Vector3(0.047,0.023,0.147*side))
 
 
-func pose(t: float, flight: float, look: float, call: float, sleeping: bool, lift := 0.0) -> void:
+## `stroke` is the wingbeat's own phase in turns. `flare` brakes for a landing, `crouch` loads the legs
+## before a takeoff, and `sit` settles the breast into the nest.
+func pose(t: float, flight: float, look: float, call: float, sleeping: bool, lift := 0.0, stroke := -1.0, flare := 0.0, crouch := 0.0, sit := 0.0) -> void:
 	var blink := sleeping or fposmod(t, 4.37) < 0.098
 	for i in 2:
 		eyes[i].visible = not blink
 		asleep[i].visible = blink
 	var breathing := sin(t*3.77) * 0.009
-	feet.visible = flight < 0.42
-	chest.position.y = lerpf(0.458,0.32,flight) + breathing + call*0.092 - (0.128 if sleeping else 0.0)
-	chest.rotation.z = lerpf(0.304,0.035,flight) + lift
+	feet.visible = (flight < 0.42 or flare > 0.35) and sit < 0.5
+	feet.rotation.z = 0.7*flare
+	chest.position.y = lerpf(0.458,0.32,flight) + breathing + call*0.092 - (0.128 if sleeping else 0.0) - 0.11*crouch - 0.20*sit
+	chest.rotation.z = lerpf(0.304,0.035,flight) + lift + 0.62*flare - 0.24*crouch - 0.16*sit
 	head.position = Vector3(0.219,0.216,0) if sleeping else Vector3(0.236+0.134*flight,0.294-0.216*flight,0)
 	head.rotation.z = -chest.rotation.z + look + call*0.21
 	head.rotation.y = 0.38*sin(t*0.94+1.2) * (1.0-flight) if not sleeping else 0.92
 	head.scale = Vector3.ONE * (1.21 if juvenile else 1.0)
 	jaw.rotation.z = -call * 0.76
 	tail.rotation.z = lerpf(0.04+0.09*sin(t*2.1),-0.10,flight)
-	tail.scale.x = 0.51 if juvenile else 1.0
-	var beat := sin(t*TAU*6.15+0.4*sin(t*8.0))
+	tail.rotation.z -= 0.45*flare
+	tail.scale = Vector3(0.51 if juvenile else 1.0,1.0,1.0+0.7*flare)
+	var beat := sin(t*TAU*6.15+0.4*sin(t*8.0)) if stroke < 0.0 else sin(stroke*TAU)
 	for i in 2:
 		var side := -1.0 if i == 0 else 1.0
 		var sweep := (0.32 + 1.14*beat) * flight

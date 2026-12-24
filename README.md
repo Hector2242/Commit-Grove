@@ -27,9 +27,9 @@ Choose **Local time** to follow the clock again. **Full cycle in 2 minutes** sta
 
 **Displays** repeats the scene by default. Matching pixel resolutions share a render. Portrait and landscape views can have different framing. One profile handles GitHub and saves across all screens. You can also span the desktop or choose one monitor. A missing selected display falls back to primary. Display changes restart the renderer.
 
-**Image quality** switches the camera resolution while the wallpaper runs. **Sharp** is the default. It renders at 1280×800 on a 2560×1600 desktop, using a 2×2 square for each pixel. **Native resolution** gives one scene pixel per screen pixel and costs more GPU time. **Classic** keeps the original large pixels. The wallpaper chooses a whole-number scale independently for each monitor and crops any partial pixel at the edge. The standalone preview keeps its original scale.
+**Image quality** switches the camera resolution while the wallpaper runs. **Sharp** is the default. It renders at 1280×800 on a 2560×1600 desktop, using a 2×2 square for each pixel. **Native resolution** gives one scene pixel per screen pixel and costs more GPU time. **Classic - large pixels** draws about 360 rows, so the blocks are plain to see and faces and antlers still read as faces and antlers. The wallpaper chooses a whole-number scale independently for each monitor and crops any partial pixel at the edge.
 
-**Frame limit** offers 60 (default), 90 or 120 FPS. Older limits migrate to 60. **Limit to 15 FPS on battery** is on by default and can be turned off in that menu. The limit is a ceiling. Display refresh and available GPU time determine how many frames you see. **Pause for fullscreen apps** pauses all displays when a foreground client covers any monitor or Windows signals an exclusive fullscreen app. **Pause wallpaper**, session lock and sleep also pause the simulation and stop frame rendering. While paused, the renderer wakes twice a second for commands. GitHub polling resumes with the scene.
+**Frame rate** matches the display by default, which is the smoothest it can be. Above 185 Hz it draws every second refresh, because more only costs power. **About 120**, **90**, **60** or **30 FPS** save power. A screen can only change its picture on a refresh, so a limit becomes a whole number of refreshes and every picture stays up equally long: on a 144 Hz screen 60 means one picture every second refresh. If the computer cannot finish a picture in time, the wallpaper switches to every second refresh by itself, remembers what this computer can do and tries again later. **Limit to 30 FPS on battery** is on by default. **Pause for fullscreen apps** pauses all displays when a foreground client covers any monitor, when Windows signals an exclusive fullscreen app, or when maximized windows leave nothing of the wallpaper in sight. **Pause wallpaper**, session lock and sleep also pause the simulation and stop frame rendering. While paused, the renderer only looks for commands ten times a second, so the valley moves again the moment you can see it. GitHub polling resumes with the scene.
 
 **Start with Windows** is off initially. Enable it to add a shortcut in your account's Startup folder. Turn it off before moving or removing the checkout. **Quit wallpaper** closes the renderer and removes the tray icon without changing the saved Windows background. Tray preferences live in `%LOCALAPPDATA%\Commit Grove\wallpaper.ini`.
 
@@ -81,21 +81,21 @@ The default rotation pairs daisies with butterflies, clover with bumblebees and 
 | 34–37 | The chicks grow and beg for food. The parent returns with a grub. |
 | 38-40 | The young can fledge from day 38 when light, weather and readiness allow. |
 | 70 | Two frogs explore four lily pads each, with varied jump timing and landing ripples. |
-| 160 | A bear explores the far bank and the woods, pausing to sniff or look toward a splash. |
-| 200 | A buck and a doe share the meadow. They follow each other, separate to graze and look up when close. |
-| 220 | An owl perches and hunts at night with the optional pack. |
-| 240 | Bats follow fireflies and a raccoon searches the shore. |
-| 280 | A wolf checks the meadow for fresh scent and may follow the herd. |
+| 160 | A bear roams the valley. It fishes, looks for berries, scratches its back on the old snag behind the pond, sits in the sun and stands up for a better look. |
+| 200 | A buck and a doe tour the pastures. One of them always has its head up. |
+| 220 | An owl hunts at night with the optional pack. It has five lookouts, one of them on the old snag. It quarters the meadow, hangs in the air over a rustle and drops into the grass. |
+| 240 | Bats follow fireflies and a raccoon searches the shore. It feels about under water with both hands and washes the mussels it finds. |
+| 280 | A wolf travels the whole valley at night. It stalks, gives chase, gives up and howls. |
 
-The bluebird repeats its 21-day cycle starting on day 41. Each new active date advances the stage once. Skipped dates and extra commits on the same date leave the stage unchanged. **Lighting → Morning** and **Preview day → Day 38** show the first flight. Pick a different preview day and return to replay it. **Chick calls** enables short synthesized chirps during daytime feeding. This option is off by default and reloads the renderer when changed. Only the main view plays sound. Reduced motion shows still poses and silences calls.
+While the eggs lie in the nest the bird sits on them and leaves only for a quick bite. The bluebird repeats its 21-day cycle starting on day 41. Each new active date advances the stage once. Skipped dates and extra commits on the same date leave the stage unchanged. **Lighting → Morning** and **Preview day → Day 38** show the first flight. Pick a different preview day and return to replay it. **Chick calls** enables short synthesized chirps during daytime feeding. This option is off by default and reloads the renderer when changed. Only the main view plays sound. Reduced motion shows still poses and silences calls.
 
 The bear and both deer have a second mesh for their coats. The bear's longer tufts follow its shoulder and spine movement. The deer's shorter tufts share the body's skeleton. After replacing a source model, run `godot --headless --path game --script ../tools/bake_coats.gd` from the repository root to rebuild the two coat meshes. This step is unnecessary for normal use.
 
-Click near an animal in the Godot window to get its attention. Deer look up, the bear pauses its sniff and resting frogs crouch. After a few seconds they settle back into their own routines. Reduce motion disables these reactions.
+Click near an animal in the Godot window to get its attention. Deer look up and step aside, and resting frogs crouch. After a few seconds they settle back into their own routines. Reduce motion disables these reactions.
 
 The Field Journal lists the active-day milestones and marks those a profile has earned. Opening an older grove or importing a batch of dates brings in every unlocked group. Reduce motion holds the animals still.
 
-The standard landscape composition stays centered as the window expands. Wide screens reveal more woods, and tall screens show the mountains above the pond. The world uses square pixels and the controls use the full window resolution. F11 in the interactive window toggles fullscreen. The wallpaper hides controls and leaves mouse input to the desktop.
+The standard landscape composition stays centered as the window expands. Wide screens reveal more woods, tall screens show the mountains above the pond, and the meadow runs on toward the viewer below the frame. The world uses square pixels and the controls use the full window resolution. F11 in the interactive window toggles fullscreen. The wallpaper hides controls and leaves mouse input to the desktop.
 
 ### Wildlife journal
 
@@ -103,19 +103,40 @@ Right-click the pine tree in the Windows tray and choose **Wildlife journal**. I
 
 Each observation records the local date and active day. Practice and GitHub keep separate records. Return to **Saved grove** to collect observations. Paused scenes, extra displays and day previews cannot write entries. The owl and wolf require the optional wildlife pack.
 
+### Day and night
+
+No animal fades out or vanishes at dusk. Each one has its own bedtime and gets there on foot.
+
+| Resident | At night |
+| --- | --- |
+| Deer, fawn, elk, calf | Walk to a bed, fold their legs and sleep in snatches. Every few minutes one gets up, feeds for a while and lies down again. |
+| Bear | Lies down under the oak on the right. Now and then it gets up to drink, to fish or to look for food. |
+| Mountain goats | Lie on their ledges and on the clifftop. |
+| Ducks and ducklings | Nap on the water with their heads tucked in. |
+| Rabbit, chipmunk, squirrel | Go home headfirst into the burrow or the hollow in the oak. |
+| Butterflies, bee, dragonflies | Close their wings on a flower or sit in the reeds. Under lying snow they climb down out of sight. |
+| Wolf, raccoon, bats | Come out of a den or roost at dusk and return to it before morning. |
+| Owl | Sleeps deep in a fir by day, out of sight, and hunts at night. |
+
+A wolf close by, thunder or a click still wakes a sleeper. With **Reduce motion** on, or in a paused scene, animals take the pose of the current hour at once. Bedtimes are at the top of `game/world/wildlife/bedtime.gd`.
+
 ### Connected habitats
 
-Animals choose short movements as they observe the scene. The bear, deer and small mammals weigh hunger, thirst, fatigue, fear and the last places they visited. A companion's measured speed helps the deer keep together. A fawn can break off a bite when it spots danger before its mother. A tired wolf breaks off pursuit. Both deer reassess the clearing before going back to graze.
+Every walking animal can go anywhere in the valley. Each has needs that grow with time (food, water, rest, company, curiosity), and every few seconds the strongest one picks what it does next and where. It plans a way around the pond, the boulders and the trunks, and walks it on its own feet. It only knows what it can see, hear or smell from where it stands.
 
-Fish school, scatter from a strike and make their own attempts at the rapids. A bear can only take a fish within reach of its mouth. Frogs and bats can compete for the same insect. Goats leave their neighbors room to move, and migrating birds wait for favorable flying conditions. Shorelines, rocks, dens, perches and nest sites define where each species can go.
+They know about each other. Deer and elk keep their distance from the bear and give way when it walks toward them. One deer that notices the wolf warns the others, and the herd bolts one after another. The bear rises on its hind legs when the wolf comes too close, and may charge. The young follow their mothers, play and run to them when frightened. Rabbits run for the nearer burrow, but never past whatever is chasing them.
 
-Watch a squirrel take an acorn to the trunk, turn on its rear paws and come down headfirst. A hungry bear can return to a school of salmon after a catch. After two meals it seeks shade under the firs. Afternoon naps can last until evening in local time and accelerated lighting. Fixed lighting uses a shorter nap.
+Four goats live on the cliff. They leap from ledge to ledge, stand at the very edge, browse on what grows there, and the two billies sometimes settle an argument on the brow. The squirrel runs errands across the meadow and carries acorns up its oak and through the knothole into the hollow.
 
-Select **Preview day → Day 365**, **Lighting → Midday** and **Weather → Clear** for the full daytime habitat. Watch the bear scan the shallows and follow the fish after a splash. The school may leave before it bites. Choose **Full cycle in 2 minutes** to watch daylight change, or **Night** for the Ancient Grove. Sightings, their order and their timing vary between sessions.
+A few things happen only every several minutes. The eagle glides out over the falls, folds its wings, drops down to the pond and takes a fish or misses it. The salmon gather under the falls and throw themselves at the white water. The bear can only take a fish that swims within reach of its mouth. Three times out of four it gets it and shows it round before it eats, and after a miss it tries again.
+
+Select **Preview day → Day 365**, **Lighting → Midday** and **Weather → Clear** for the full daytime habitat. Choose **Full cycle in 2 minutes** to watch daylight change, or **Night** for the Ancient Grove. Sightings, their order and their timing vary between sessions.
 
 | First active day | Habitat activity |
 | --- | --- |
-| 1 | Grass starts to cover the soil. |
+| 0 | The banks of the pond are green. |
+| 1 | Grass starts to cover the soil. Two dragonflies move in over the pond, and a third a week later. |
+| 6 | Fireflies rise from the grass on clear nights and flash in waves. |
 | 7 | A permanent flower bed sprouts. |
 | 14 | Its first flowers open. |
 | 30 | A second glade takes root. |
@@ -123,19 +144,19 @@ Select **Preview day → Day 365**, **Lighting → Midday** and **Weather → Cl
 | 60 | Birds cross the ridge. |
 | 90 | Rabbits and chipmunks forage near their dens. The optional squirrel climbs the oak. |
 | 110 | Fish school in the pond. The optional turtle surfaces to breathe. |
-| 130 | New lily beds appear. The optional mallards paddle together and seek cover in rain. |
+| 130 | New lily beds appear. A drake and a hen dabble, preen and stretch their wings. They seek cover in rain, keep clear of the bear and dash over the water when the eagle comes. |
 | 145 | Salmon swim up the western brook. Only survivors that reach its upper pool produce fry. A caught fish leaves the school. |
-| 180 | Two adults and a kid graze above the waterfall. |
-| 260 | An eagle circles the ridge. |
-| 300 | An elk travels the distant tree line. |
-| 320 | A calf follows the elk. With the mallard pack installed, three ducklings follow the hen. |
-| 340 | Migrating birds cross the sky in formation. Flock size and direction vary with the season every 30 active days. |
+| 180 | Two billies, a nanny and a kid climb the cliff beside the waterfall. |
+| 260 | An eagle circles the ridge and fishes in the pond. |
+| 300 | An elk moves into the valley. At dawn and dusk it bugles. |
+| 320 | A calf follows the elk and four ducklings follow the hen. |
+| 340 | Geese cross the sky in formation. The size of the flock and its direction vary with the season every 30 active days. |
 | 365 | On clear nights a white stag crosses the meadow beneath an aurora. After a quiet interval it can return. |
 | 370, 385, 400 | Irises, woodland daisies and clover establish new beds. The permanent beds change colors every 15 active days after day 365. On day 400 and every 30 active days after it, watch for a snowy owl at dusk if the owl model is installed. |
 
 The grove keeps growing beyond a year. Dates count once, missed days have no penalty, and the preview menu can always return to **Saved grove**.
 
-**Weather** can cycle automatically or hold clear skies, gusts, rain, a thunderstorm or snow. The weather is simulated locally. Storms send exposed wildlife to cover. Footprints fade in snow. Encounters, tracks and fish cohorts live only in the running scene. The active-day history stays in the existing save.
+**Weather** can cycle automatically or hold clear skies, gusts, rain, a thunderstorm or snow. The weather is simulated locally. Storms send exposed wildlife to cover, close the sky over the grove and light the cliff with each flash. Gusts run over the meadow and carry petals, straw and leaves along. Snow settles on the ground, the trees and the rocks, icicles hang from the ledges, the pond grows a rim of ice, and all of it melts again. Footprints fade in snow. Encounters, tracks and fish cohorts live only in the running scene. The active-day history stays in the existing save.
 
 ### Optional wildlife models
 
@@ -147,7 +168,7 @@ python tools/install_night.py "$HOME\Downloads" --godot $godot
 
 The installer recognizes the seven filenames in `tools/install_night.py`, including duplicate downloads ending in `(1)`. It skips missing files and puts the converted models and their import settings in the ignored folder `game/art/night_local/`. The optional Godot step caps the two largest wolf maps at 1024 pixels on their long edge. Source downloads are unchanged. See [asset credits](ASSET_CREDITS.md) for the original artists and terms. Check the assets included in a packaged build separately from Git.
 
-A wolf may pick up the scent of a grazing deer during daylight or at dusk. The herd retreats in sequence. The wolf follows the abandoned trail and investigates the feeding spot. At twilight the owl leaves its hollow, watches for movement and swoops across the grass. Bats dive through the firefly clusters and the raccoon explores the near shore. **Night** with **Day 280** shows the nocturnal wildlife. Earlier gardens keep their daytime animals until the first installed night visitor unlocks.
+**Night** with **Day 280** shows the nocturnal wildlife. Earlier gardens keep their daytime animals until the first installed night visitor unlocks.
 
 ## Optional GitHub mode
 
@@ -172,7 +193,8 @@ The [List commits API](https://docs.github.com/en/rest/commits/commits#list-comm
 | Where do the ground and rock textures come from? | art_src/aseprite/make_textures.lua, which writes game/art/textures |
 | How are the rocks made and placed? | art_src/blender/make_rocks.py and game/world/rocks/rocks.gd |
 | How does water move? | game/world/water/cascade.gd plus the lake, waterfall and foam shaders |
-| How do I change the wildlife? | game/world/wildlife/visitors.gd for milestones and reactions, trail.gd for routes and foot contacts, walker.gd and deer_leg.gd for walkers, pond.gd and frog_legs.gd for jumps |
+| How do I change the wildlife? | game/world/wildlife/mind.gd for what the animals want and do, creature.gd for how a body moves, land.gd for where it can walk, valley.gd for what they know of each other, walker.gd and prowler.gd for poses, bedtime.gd for sleeping hours, visitors.gd for milestones |
+| Where are the goats, the eagle, the salmon and the small animals? | crag.gd, ridge.gd, run.gd, shore.gd, squirrel.gd and understory.gd in game/world/ecology |
 | How does the grass spread? | game/world/terrain/terrain.gdshader (grass_cover) and game/world/plants/meadow.gd |
 | Why are the pixels even on any screen? | game/world/pixel_view.gd |
 | How does a GitHub commit reach a flower bed? | game/github_source.gd, game/main.gd and game/world/habitats/habitats.gd |
@@ -201,15 +223,17 @@ Run these from the project root in PowerShell after assigning the Godot path abo
 & $godot --headless --path .\game --script res://tests/github_check.gd
 & $godot --headless --path .\game --script res://tests/integration_check.gd
 & $godot --headless --path .\game --script res://tests/wildlife_check.gd
+& $godot --headless --path .\game --script res://tests/valley_check.gd
 & $godot --headless --path .\game --script res://tests/night_check.gd
 & $godot --headless --path .\game --script res://tests/ecology_check.gd
 & $godot --headless --path .\game --script res://tests/water_check.gd
 & $godot --headless --path .\game --script res://tests/ridge_nest_check.gd
 & $godot --headless --path .\game --script res://tests/year_check.gd
 & $godot --headless --path .\game --script res://tests/living_check.gd
+& $godot --headless --path .\game --script res://tests/rest_check.gd
 ```
 
-The suites cover plant growth and recovery, scene setup, journal migration, GitHub fixtures, the flow from source callback through presentation, wildlife interactions, weather, year-one milestones and framing at 16 sizes. For six additional pixel comparisons, run the wildlife suite without `--headless` and append `-- --window`. This resizes the test window. Tests run offline. Append `-- --public` to the GitHub test for an optional live request to octocat/Hello-World. Exit code 2 means live verification was unavailable.
+The suites cover plant growth and recovery, scene setup, journal migration, GitHub fixtures, the flow from source callback through presentation, wildlife interactions, a full night in which nobody may pop in or out, several simulated valleys in which nobody may walk through anybody, pace, circle or stay in one corner, weather, year-one milestones and framing at 16 sizes. For six additional pixel comparisons, run the wildlife suite without `--headless` and append `-- --window`. This resizes the test window. Tests run offline. Append `-- --public` to the GitHub test for an optional live request to octocat/Hello-World. Exit code 2 means live verification was unavailable.
 
 ## Capture and measure
 
@@ -219,7 +243,7 @@ The suites cover plant growth and recovery, scene setup, journal migration, GitH
 .\tools\capture.ps1 -Label before -Perf
 ```
 
-`-Rows` sets how many rows of world pixels a 1080p screen shows (270 by default).
+`-Rows` sets how many rows of world pixels a 1080p screen shows. The tools default to 270, the coarsest look the project has had.
 
 Pass `-States '0:Oak,58:Oak,59:Oak,60:Oak,186:Oak'` to capture fixed days. For recordings, use `tools\record_clip.ps1 compare`, `single` or `late` with `-Ffmpeg` set to the ffmpeg executable. Results go to `review\phase-2-5`. The compare clip holds 58 for two seconds, then holds 59 and 60 for five seconds each. For an A/B run, extract a clean archive of 27037bc to `captures\baseline`, import its game once, and pass `-Baseline` to the compare or capture script. These tools never need your actual profile.
 

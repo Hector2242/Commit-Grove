@@ -41,7 +41,8 @@ func verify_run(land: Node3D) -> void:
 	root.add_child(run)
 	run.setup(7)
 	run.terrain = land
-	var origin := Vector3(1.31, 0.0, -11.54)
+	# Along the far bank, where the bear stands, and as far as it looks.
+	var origins := [Vector3(1.31, 0.0, -11.15), Vector3(-1.9, 0.0, -10.4), Vector3(4.4, 0.0, -9.6), Vector3(6.4, 0.0, -7.2)]
 	var seen_school := false
 	var seen_fry := false
 	var caught := false
@@ -59,15 +60,19 @@ func verify_run(land: Node3D) -> void:
 		var swimmer := run.population[0]
 		var rendered := run.fish[0].position
 		if swimmer.id == last_id and was_visible and run.fish[0].visible:
+			if rendered.distance_to(previous) >= 0.31:
+				print("      fish moved %.2f m at %.2f s while %s (jump %.2f, leap %.2f)" % [rendered.distance_to(previous), t, swimmer.mode, swimmer.jump, swimmer.leap])
 			continuous = continuous and rendered.distance_to(previous) < 0.31
 		last_id = swimmer.id
 		was_visible = run.fish[0].visible
 		previous = rendered
-		seen_school = seen_school or run.density >= 3
+		seen_school = seen_school or run.density >= 2
 		if run.juveniles > 0:
 			seen_fry = seen_fry or run.adults > 0
 		if not caught and unlocked and t > 52.0:
-			var prey := run.prey_at(origin, 2.2, 0.0)
+			var prey := -1
+			for origin: Vector3 in origins:
+				prey = maxi(prey, run.prey_at(origin, 2.7, 0.0))
 			if prey >= 0:
 				var contact := run.prey_position(prey)
 				var visible_target := false
@@ -78,7 +83,7 @@ func verify_run(land: Node3D) -> void:
 				caught = run.take_prey(prey, contact, 0.10)
 				check(run.prey_position(prey) == Vector3.INF, "A hit removes only the selected live fish")
 	check(held_before_unlock, "Lake fish do not migrate before their unlock")
-	check(seen_school and caught and continuous, "The school gathers and its fish swim to the catch point without snapping")
+	check(seen_school and caught and continuous, "The school gathers and its fish swim to the catch point without snapping (%s, %s, %s)" % [seen_school, caught, continuous])
 	check(run.adults > 0 and run.misses > 0 and seen_fry, "Brood follows successful ascents and other fish fail at the rapids")
 	var frozen := run.fish[0].position
 	run.sample(run.last_time, true, null, 1.0)

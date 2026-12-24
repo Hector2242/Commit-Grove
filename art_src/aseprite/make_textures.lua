@@ -1,4 +1,4 @@
--- Paints the 32x32 tiling ground and rock textures, using only colors from game/art/palette.png.
+-- Paints the 32x32 tiling ground textures, using only colors from game/art/palette.png.
 -- Every shape wraps around the edges, so each texture tiles without seams.
 -- Run from the project root in PowerShell:
 --   & "C:\Program Files (x86)\Steam\steamapps\common\Aseprite\Aseprite.exe" -b `
@@ -134,31 +134,8 @@ function painters.moss(image)
   scatter(8, function(x, y) put(image, x, y, color(GRASS, 5)) end)
 end
 
--- Weathered rock: soft patches of two mid tones, lit bumps and shaded pits from a finer noise,
--- and wandering cracks with a bright lip on their upper side.
-function painters.rock(image)
-  patches(image, 4, 0.5, color(ROCK, 3), color(ROCK, 4))
-  local relief = tiling_noise(8)
-  for y = 0, SIZE - 1 do
-    for x = 0, SIZE - 1 do
-      local height = relief(x, y)
-      if height > 0.78 then put(image, x, y, color(ROCK, 5))
-      elseif height < 0.2 then put(image, x, y, color(ROCK, 2)) end
-    end
-  end
-  scatter(7, function(x, y)
-    for _ = 1, math.random(6, 12) do
-      put(image, x, y, color(ROCK, 1))
-      put(image, x, y - 1, color(ROCK, 5))
-      x = x + 1
-      y = y + math.random(-1, 1)
-    end
-  end)
-  scatter(6, function(x, y) put(image, x, y, color(ROCK, 5)) end)
-  scatter(5, function(x, y) put(image, x, y, color(FOREST, 4)) end)
-end
-
-local names = { "grass", "shaded_grass", "dry", "sand", "lakebed", "moss", "rock" }
+-- Rock is painted by game/tools/make_rock.gd. Its tile is 128x128, because a cliff shows so much of it.
+local names = { "grass", "shaded_grass", "dry", "sand", "lakebed", "moss" }
 local grove_palette = Palette { fromFile = root .. "/art_src/aseprite/commit_grove.gpl" }
 for index, name in ipairs(names) do
   math.randomseed(100 + index)

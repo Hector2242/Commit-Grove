@@ -1,7 +1,7 @@
 [gd_resource type="ShaderMaterial" load_steps=3 format=3]
 
 [ext_resource type="Shader" path="res://world/plants/plant.gdshader" id="1"]
-[ext_resource type="Texture2D" path="res://art/plants/blossoms.png" id="2"]
+[ext_resource type="Texture2D" path="res://art/plants/leaf_puffs.png" id="2"]
 
 [resource]
 shader = ExtResource("1")
@@ -12,3 +12,8 @@ shader_parameter/sway = 0.12
 shader_parameter/lag = 0.5
 shader_parameter/flutter = 0.0
 shader_parameter/crown_normals = true
+shader_parameter/puffs = true
+shader_parameter/deep = Vector3(0.430, 0.170, 0.300)
+shader_parameter/body = Vector3(0.760, 0.370, 0.500)
+shader_parameter/sunny = Vector3(0.940, 0.620, 0.700)
+shader_parameter/tips = Vector3(1.000, 0.860, 0.890)

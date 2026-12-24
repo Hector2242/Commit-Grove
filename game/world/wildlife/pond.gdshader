@@ -36,5 +36,7 @@ void fragment() {
 	} else {
 		discard;
 	}
+	// Rime takes the pads with the ice around them.
+	ALBEDO = mix(ALBEDO, vec3(0.72,0.83,0.90), 0.72 * grove_weather.z);
 	ALBEDO *= sky_fill();
 }

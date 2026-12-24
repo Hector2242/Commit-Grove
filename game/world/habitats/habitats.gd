@@ -122,7 +122,7 @@ func grow_glades(day: int, reaction: String) -> void:
 			bed.flowers.build(land,bed.zone,bed.anchor)
 			glades.append(bed)
 		var plot := glades[i]
-		plot.self_modulate.a = patches[0].self_modulate.a
+		plot.self_modulate = patches[0].self_modulate
 		plot.pollinated = day>=45
 		var stage := mini(5,1+floori(age*0.5)) if age>=0 else 0
 		var color := (i+maxi(0,day-365)/15)%VARIANT_COUNT

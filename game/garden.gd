@@ -193,7 +193,7 @@ func blocked(spot: Vector2, land, lowest: float, steepest: float) -> bool:
 		return true
 	if land.height_at(spot.x, spot.y) < lowest or land.steepness_at(spot.x, spot.y) > steepest:
 		return true
-	for rock: Array in Rocks.PLACED:
+	for rock: Array in Rocks.PLACED + Rocks.FORMER:
 		if spot.distance_to(Vector2(rock[1], rock[2])) < 0.45 * rock[3] + 0.2:
 			return true
 	return false

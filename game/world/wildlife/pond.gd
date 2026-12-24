@@ -21,6 +21,8 @@ var facing := 0.0
 var planned := -1
 var plan_at := INF
 var last_landing := 0.0
+## Set for one frame when it lands on a pad, so the pond can answer with a ring.
+var touched := false
 var browse_at := 0.0
 var visited := [0.0, -INF, -INF, -INF]
 var flies := preload("res://world/wildlife/fireflies.gd").new()
@@ -36,7 +38,7 @@ func setup(origin: Vector2, spacing: Vector2, size: float, delay: float, session
 	frog = Frog.instantiate()
 	add_child(frog)
 	frog.add_child(legs)
-	frog.scale = Vector3.ONE * size
+	frog.scale = Vector3.ONE * size * 1.18
 	skin.shader = FrogSkin
 	var body: MeshInstance3D = frog.find_children("*", "MeshInstance3D", true, false)[0]
 	body.material_override = skin
@@ -116,7 +118,9 @@ func pose(time: float, listen := 0.0) -> void:
 	var flight := 0.347 + 0.117 * span.length()
 	var land := u - TAKEOFF - flight
 	var grounded := land > 0.58
+	touched = false
 	if from != to and land >= 0.0 and last_landing < hop_start:
+		touched = true
 		last_landing = hop_start + TAKEOFF + flight
 		visited[to] = last_landing
 	splash = smoothstep(0.0, 0.48, land) * (1.0 - smoothstep(1.12, 2.11, land))

@@ -20,6 +20,15 @@ func finish(parent: Node3D, title: String, at := Vector3.ZERO) -> MeshInstance3D
 	return part
 
 
+## A little light of its own in the dark for everything painted under this node.
+static func glow(body: Node, amount: float) -> void:
+	for part: MeshInstance3D in body.find_children("*", "MeshInstance3D", true, false):
+		for i in part.mesh.get_surface_count():
+			var paint := part.mesh.surface_get_material(i) as ShaderMaterial
+			if paint and paint.shader == Paint:
+				paint.set_shader_parameter("night_lift", amount)
+
+
 func triangle(a: Vector3, b: Vector3, c: Vector3, paint: Color) -> void:
 	var normal := (b - a).cross(c - a)
 	if normal.length_squared() < 0.00000000001:

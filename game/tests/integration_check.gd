@@ -17,6 +17,7 @@ func _initialize() -> void:
 
 
 func run() -> void:
+	preload("res://world/wildlife/visitors.gd").fixed_seed = 21
 	var prefix := "user://grove-integration-%d" % Time.get_ticks_usec()
 	var lab = Main.instantiate()
 	lab.store = Store.new(prefix)

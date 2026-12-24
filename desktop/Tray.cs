@@ -233,14 +233,14 @@ namespace CommitGrove
                 SelectDisplay(layout, screen.DeviceName.Replace(@"\\.\", "") + "   " + screen.Bounds.Width + " x " +
                     screen.Bounds.Height, screen.DeviceName);
             menu.Add(layout);
-            var rates = new TrayEntry("Frame limit");
+            var rates = new TrayEntry("Frame rate");
             foreach (int rate in Preferences.FrameRates)
             {
                 int value = rate;
-                rates.Children.Add(Item(rate + " FPS", options.Fps == rate, delegate { options.Fps = value; Save(); }));
+                rates.Children.Add(Item(RateName(rate), options.Fps == rate, delegate { options.Fps = value; Save(); }));
             }
             rates.Children.Add(new TrayEntry("-"));
-            rates.Children.Add(Item("Limit to 15 FPS on battery", options.BatterySaver, delegate {
+            rates.Children.Add(Item("Limit to 30 FPS on battery", options.BatterySaver, delegate {
                 options.BatterySaver = !options.BatterySaver;
                 Save();
             }));
@@ -286,6 +286,11 @@ namespace CommitGrove
             menu.Add(new TrayEntry("-"));
             menu.Add(Item("Quit wallpaper", false, ExitThread));
             return menu;
+        }
+
+        static string RateName(int rate)
+        {
+            return rate == Preferences.MatchDisplay ? "Match the display (smoothest)" : "About " + rate + " FPS";
         }
 
         void Save()
@@ -376,8 +381,9 @@ namespace CommitGrove
                     Restart(0);
                 }
                 if (stopped || clock.ElapsedMilliseconds < nextAttempt) return;
-                fullscreen = options.PauseFullscreen && Windows.Fullscreen(
-                    renderer == null ? IntPtr.Zero : renderer.Window, Screen.AllScreens);
+                IntPtr own = renderer == null ? IntPtr.Zero : renderer.Window;
+                fullscreen = options.PauseFullscreen && (Windows.Fullscreen(own, Screen.AllScreens) ||
+                    own != IntPtr.Zero && Windows.OutOfSight(own, Layout.Current(options.Display).Area, Screen.AllScreens));
                 int fps = options.Limit(manual || locked || sleeping, fullscreen,
                     SystemInformation.PowerStatus.PowerLineStatus == PowerLineStatus.Offline);
                 if (renderer == null)
@@ -399,7 +405,8 @@ namespace CommitGrove
                     return;
                 }
                 if (renderer.Window == IntPtr.Zero) return;
-                timer.Interval = 500;
+                // Hidden, it looks more often, so that the valley moves again as soon as it can be seen.
+                timer.Interval = fps == 0 ? 100 : 500;
                 if (clock.ElapsedMilliseconds >= stableAt) attempts = 0;
                 renderer.SetLimit(fps, options.Quality, previewDay, options.Lighting, options.Weather);
                 if (reportStart)
@@ -407,7 +414,7 @@ namespace CommitGrove
                     reportStart = false;
                     icon.ShowBalloonTip(4000, "Commit Grove", "Press Win+D to view your grove. The pine tree in the notification area opens settings.", ToolTipIcon.Info);
                 }
-                string status = fps > 0 ? fps + " FPS limit" : (manual ? "paused" : (fullscreen ? "fullscreen app" : "sleeping"));
+                string status = fps > 0 ? (fps == Preferences.MatchDisplay ? "matching the display" : "about " + fps + " FPS") : (manual ? "paused" : (fullscreen ? "hidden by apps" : "sleeping"));
                 string text = "Commit Grove - " + (previewDay < 0 ? "" : "Preview day " + previewDay + " - ") + status;
                 if (icon.Text != text) icon.Text = text;
             }

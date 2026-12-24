@@ -9,12 +9,14 @@ namespace CommitGrove
 {
     internal sealed class Preferences
     {
-        internal static readonly int[] FrameRates = { 60, 90, 120 };
+        // The renderer draws on every refresh of the screen when it gets this value.
+        internal const int MatchDisplay = 1000;
+        internal static readonly int[] FrameRates = { MatchDisplay, 120, 90, 60, 30 };
         internal static readonly string[] LightingModes = { "local", "dawn", "morning", "day", "golden", "sunset", "night", "fast" };
         internal string Lighting = "local";
         internal static readonly string[] WeatherModes = { "auto", "clear", "wind", "rain", "storm", "snow" };
         internal string Weather = "auto";
-        internal int Fps = 60;
+        internal int Fps = MatchDisplay;
         internal bool BatterySaver = true;
         internal bool ChickCalls;
         internal string Display = "repeat";
@@ -50,7 +52,7 @@ namespace CommitGrove
         internal int Limit(bool paused, bool fullscreen, bool battery)
         {
             if (paused || (PauseFullscreen && fullscreen)) return 0;
-            return battery && BatterySaver ? Math.Min(Fps, 15) : Fps;
+            return battery && BatterySaver ? Math.Min(Fps, 30) : Fps;
         }
 
         // A normal shortcut in the current user's Startup folder, only after

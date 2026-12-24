@@ -10,6 +10,8 @@ const HATCH := 12
 const LEAVE := 18
 const PERCH := Bough.PERCH
 const COVER := PERCH+Vector3(3.1,1.0,-1.7)
+## Where she sits on the eggs, down in the bowl.
+const BROOD := Vector3(-0.06,0.335,0.02)
 const STEP := 1.0/30.0
 const LEAVE_RANGE := 41.0
 var limb: Bough
@@ -29,10 +31,12 @@ var young := []
 var elapsed := 0.0
 var blend := 1.0
 var laid := 0.0
+var settled := 0.0
 var frame_time := 0.0
 var feeding_spots: Array[Vector3] = []
 var foraged := PackedFloat32Array()
 var last_note := -12.0
+var farewell := false
 var habitat: Node3D
 @onready var world := get_parent()
 
@@ -70,7 +74,17 @@ func present(days: int, reduced: bool) -> void:
 	age = (days-FIRST_DAY)%PERIOD if days >= FIRST_DAY else -1
 	still = reduced
 	visible = age >= 0
-	set_process(visible and age <= LEAVE and not still)
+	if jumped:
+		farewell = false
+	if old_age >= 0 and old_age <= LEAVE and (age > LEAVE or age < 0) and day >= 0 and not still and not parent.is_empty() \
+			and parent.state not in ["away","gone"]:
+		# The family has left and the season is over. She flies off, she does not blink out.
+		farewell = true
+		parent.state = "farewell"
+		parent.goal = PERCH+Vector3(LEAVE_RANGE*0.8,11.0,-15.0)
+	elif age >= 0 and age <= LEAVE:
+		farewell = false
+	set_process(visible and (age <= LEAVE or farewell) and not still)
 	if voice and (still or age < HATCH or age >= LEAVE):
 		voice.stop()
 	if not visible:
@@ -87,14 +101,29 @@ func present(days: int, reduced: bool) -> void:
 		frame_time = 0.0
 		last_note = -12.0
 		laid = 0.0
-		if parent.is_empty() or jumped or age == 0 or old_age > LEAVE:
-			reset_family()
+		if (parent.is_empty() or jumped or age == 0 or old_age > LEAVE) and not farewell:
+			reset_family(old_age >= 0 and not still)
 	update_pose()
 
 
-func reset_family() -> void:
+## `arriving` keeps the adult where it is, or brings it in on the wing, instead of
+## putting it on the perch between two frames.
+func reset_family(arriving := false) -> void:
 	rng.seed = 17703+day*9277
-	parent = actor(PERCH)
+	var before := parent
+	parent = actor(roost())
+	if arriving:
+		if before.is_empty() or before.state in ["away","gone","farewell"]:
+			parent.at = PERCH+Vector3(15.5,4.6,-7.5)
+		else:
+			parent.at = before.at
+			parent.velocity = before.velocity
+			parent.yaw = before.yaw
+			parent.flap = before.flap
+		parent.previous = parent.at
+		parent.last_yaw = parent.yaw
+		parent.goal = roost()
+		parent.state = "inbound"
 	young = [actor(nest_spot(0)),actor(nest_spot(1))]
 	for i in young.size():
 		young[i].need = rng.randf_range(0.44,0.77)
@@ -104,6 +133,7 @@ func reset_family() -> void:
 
 func actor(at: Vector3) -> Dictionary:
 	return {at=at,previous=at,velocity=Vector3.ZERO,goal=at,state="rest",
+		flap=0.0,last_flap=0.0,stroke=0.0,last_stroke=0.0,launch=0.0,bend=1.0,
 		yaw=-0.12,last_yaw=-0.12,need=0.28,payload="",pause=0.0,confidence=0.0,site=-1}
 
 
@@ -130,7 +160,7 @@ func update_pose() -> void:
 
 
 func sample(seconds: float, sleeping := false) -> void:
-	if not still and age <= LEAVE:
+	if not still and (age <= LEAVE or farewell):
 		if seconds<frame_time:
 			reset_family()
 			elapsed = 0.0
@@ -140,17 +170,41 @@ func sample(seconds: float, sleeping := false) -> void:
 			elapsed += STEP
 			parent.previous = parent.at
 			parent.last_yaw = parent.yaw
+			parent.last_flap = parent.flap
+			parent.last_stroke = parent.stroke
 			for chick in young:
 				chick.previous = chick.at
 				chick.last_yaw = chick.yaw
 			think(elapsed,sleeping)
+			beat_wings()
 		blend = clampf((seconds-elapsed)/STEP,0.0,1.0)
 	frame_time = seconds
 	render_family(0.73 if still else seconds,sleeping)
 
 
+## She sits on the clutch once it is laid. Before and after that she keeps the perch.
+func roost() -> Vector3:
+	return BROOD if age > FIRST_EGG and age < HATCH else PERCH
+
+
+## Wings open within a few strokes of leaving and fold only once the feet are down.
+func beat_wings() -> void:
+	var airborne: bool = parent.state in ["forage","inbound","lead","depart","cover","farewell"] and parent.launch <= 0.0
+	airborne = airborne and Vector3(parent.velocity).length_squared() > 0.02
+	parent.flap = move_toward(parent.flap,1.0 if airborne else 0.0,STEP*(6.5 if airborne else 3.4))
+	# Hard strokes to climb and to brake, an easy bounding rhythm between.
+	var toil := clampf(0.4+0.22*parent.velocity.y+0.5*(1.0-smoothstep(0.4,2.6,parent.at.distance_to(parent.goal))),0.25,1.0)
+	parent.stroke += STEP*lerpf(4.9,7.6,toil)
+
+
 func think(t: float, sleeping: bool) -> void:
 	var flight_day := age == LEAVE
+	if parent.state == "farewell":
+		steer(parent,7.6,true)
+		if parent.at.distance_to(parent.goal)<3.0 or parent.at.distance_to(PERCH)>LEAVE_RANGE:
+			parent.state = "gone"
+			farewell = false
+		return
 	var building := age > 0 and age < FIRST_EGG
 	var feeding := age >= HATCH and age < LEAVE
 	var eagle := Vector3.INF
@@ -160,7 +214,7 @@ func think(t: float, sleeping: bool) -> void:
 	var dangerous := shelter > 0.31 or (eagle.is_finite() and to_global(parent.at).distance_squared_to(eagle)<28.0)
 	if sleeping and parent.state in ["forage","search","lead","guide","depart"]:
 		parent.state = "inbound"
-		parent.goal = PERCH
+		parent.goal = roost()
 		parent.payload = ""
 	if dangerous and parent.state not in ["cover","away","gone"]:
 		parent.state = "cover"
@@ -168,10 +222,12 @@ func think(t: float, sleeping: bool) -> void:
 		parent.payload = ""
 	if parent.state == "cover" and not dangerous:
 		parent.state = "inbound"
-		parent.goal = PERCH
+		parent.goal = roost()
 	if parent.state == "away" and not dangerous and not sleeping:
 		parent.state = "inbound"
-		parent.goal = PERCH
+		parent.goal = roost()
+	if parent.launch > 0.0:
+		parent.launch -= STEP
 	for i in young.size():
 		chick_step(i,t,flight_day,feeding,sleeping,dangerous)
 	if parent.state == "cover":
@@ -195,11 +251,16 @@ func think(t: float, sleeping: bool) -> void:
 				depart_for("meal",t)
 			elif age == 0 and parent.site < 0:
 				depart_for("site",t)
+			elif age > FIRST_EGG and age < HATCH:
+				# Off the eggs for a quick bite, then straight back.
+				depart_for("",t)
 		"forage":
 			if sleeping:
 				parent.payload = ""
-				parent.goal = PERCH
+				parent.goal = roost()
 				parent.state = "inbound"
+			elif parent.launch > 0.0:
+				return
 			elif steer(parent,7.8,true):
 				parent.state = "search"
 				parent.pause = rng.randf_range(0.28,0.9)
@@ -207,12 +268,15 @@ func think(t: float, sleeping: bool) -> void:
 			if parent.pause<=0.0:
 				if parent.site >= 0 and parent.site<foraged.size():
 					foraged[parent.site] = t
-				parent.goal = PERCH
+				parent.goal = roost()
 				parent.state = "inbound"
+				parent.bend = -1.0 if rng.randf() < 0.5 else 1.0
 		"inbound":
 			if steer(parent,8.8,false):
 				parent.state = "offer" if parent.payload in ["twig","meal"] else "rest"
 				parent.pause = rng.randf_range(0.28,0.64)
+				if roost() == BROOD:
+					parent.pause = rng.randf_range(24.0,46.0)
 		"offer":
 			parent.yaw = lerp_angle(parent.yaw,-0.12,STEP*4.4)
 			if parent.payload == "twig":
@@ -279,6 +343,8 @@ func depart_for(payload: String, t: float) -> void:
 	parent.payload = payload
 	parent.goal = choose_site(payload,t)
 	parent.state = "forage"
+	parent.launch = 0.26
+	parent.bend = -1.0 if rng.randf() < 0.5 else 1.0
 
 
 func scan_sites() -> void:
@@ -332,6 +398,9 @@ func steer(state: Dictionary, speed: float, clear_ground: bool) -> bool:
 		return true
 	var difference := target-at
 	var intent := (difference*3.6).limit_length(speed)
+	# Fly a bowed line, not a ruled one. It straightens out for the landing.
+	var bow: float = 0.42*state.get("bend",0.0)*smoothstep(2.5,8.0,difference.length())
+	intent = intent.rotated(Vector3.UP,bow)
 	var ahead := to_global(at+intent*0.15)
 	var floor_height: float = world.terrain.height_at(ahead.x,ahead.z)
 	if clear_ground or difference.length_squared()>0.4:
@@ -360,7 +429,7 @@ func render_family(t: float, sleeping: bool) -> void:
 	var a := emergence(0,t)
 	var b := emergence(1,t)
 	limb.arrange(age,t,a,b)
-	parent_bird.visible = age <= LEAVE and (still or parent.state not in ["away","gone"])
+	parent_bird.visible = (age <= LEAVE or farewell) and (still or parent.state not in ["away","gone"])
 	if age > 0 and age < FIRST_EGG:
 		var amount := 1.0 if still or sleeping else laid
 		var course := limb.tiers[age-1]
@@ -371,16 +440,22 @@ func render_family(t: float, sleeping: bool) -> void:
 		var bow := 0.0
 		if not still and not sleeping and parent.state == "offer":
 			bow = 0.62+0.24*sin(t*8.0)
-		elif age >= FIRST_EGG and age < HATCH and not sleeping:
+		elif age == FIRST_EGG and not sleeping:
 			bow = 0.14+0.12*sin(t*1.83)
-		var flying := 0.0 if still else smoothstep(0.18,2.6,Vector3(parent.velocity).length())
-		parent_bird.position = PERCH if still else parent.previous.lerp(parent.at,blend)
+		var flying := 0.0 if still else smoothstep(0.0,1.0,lerpf(parent.last_flap,parent.flap,blend))
+		var gap: float = parent.at.distance_to(parent.goal)
+		var flare: float = flying*(1.0-smoothstep(0.25,2.1,gap)) if parent.state in ["inbound","lead"] else 0.0
+		var crouch := 0.0 if still else sin(PI*clampf(parent.launch/0.26,0.0,1.0))
+		var sit := 1.0 if roost() == BROOD and (still or parent.state == "rest") else 0.0
+		settled = sit if still else move_toward(settled,sit,0.05)
+		parent_bird.position = roost() if still else parent.previous.lerp(parent.at,blend)
 		parent_bird.rotation.y = -0.12 if still else lerp_angle(parent.last_yaw,parent.yaw,blend)
 		parent_bird.position += Vector3(0.12,-0.13,0.0)*bow
 		parent_bird.twig.visible = not still and parent.payload == "twig" and parent.state in ["inbound","offer"]
 		parent_bird.meal.visible = not still and parent.payload == "meal" and parent.state in ["inbound","offer"]
 		var roosting := sleeping and flying < 0.15
-		parent_bird.pose(t,flying,-0.24 if roosting else 0.081*sin(t*2.4)-0.078-0.92*bow,0.0,roosting,-0.76*bow)
+		parent_bird.pose(t,flying,-0.24 if roosting else 0.081*sin(t*2.4)-0.078-0.92*bow,0.0,roosting,-0.76*bow,
+			lerpf(parent.last_stroke,parent.stroke,blend),flare,crouch,settled)
 	for i in chicks.size():
 		render_chick(i,a if i == 0 else b,t,sleeping)
 
@@ -418,6 +493,8 @@ func chirp(index: int) -> void:
 		voice = AudioStreamPlayer.new()
 		voice.stream = whistle()
 		voice.volume_db = -22
+		# The scene stands still between two pictures. A call does not.
+		voice.process_mode = Node.PROCESS_MODE_ALWAYS
 		add_child(voice)
 	voice.pitch_scale = 1.06 if index == 1 else 0.97
 	voice.play()

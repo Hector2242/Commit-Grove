@@ -4,6 +4,7 @@ extends RefCounted
 ## world/plants/materials/, so you can tune a plant's look or sway in the Inspector.
 const SCENES := ["res://art/plants/cherry.glb", "res://art/plants/oak.glb", "res://art/plants/pine.glb",
 	"res://art/plants/small_plants.glb", "res://art/plants/forest.glb"]
+const Puffs := preload("res://world/plants/puffs.gd")
 const MATERIALS := "res://world/plants/materials/%s.tres"
 ## The meshes that make each tree stage, as [mesh, material]. "%s" becomes the species in lower case.
 const TREE_PARTS := {
@@ -35,7 +36,7 @@ static func mesh(mesh_name: String) -> Mesh:
 				continue
 			var scene: Node = load(path).instantiate()
 			for child in scene.find_children("*", "MeshInstance3D"):
-				meshes[String(child.name)] = child.mesh
+				meshes[String(child.name)] = Puffs.rebuild(String(child.name), child.mesh)
 			scene.free()
 	if not meshes.has(mesh_name):
 		push_error("No plant mesh named " + mesh_name)

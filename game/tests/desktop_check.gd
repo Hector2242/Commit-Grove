@@ -35,7 +35,7 @@ func check_lighting(desktop, main, portrait, store) -> void:
 	check(sky.hour == 0.0 and sky.orbit.z == 0 and sky.phase.x == 0 and sun.light_color.b > sun.light_color.r,
 		"night uses moon light without a sun")
 	check(main.world.lanterns.visible and main.world.lanterns.lamps.size() == 3 and
-		main.world.lanterns.lamps[0].light_energy > 0.0 and main.habitats.patches[0].self_modulate.a == 0.0,
+		main.world.lanterns.lamps[0].light_energy > 0.0 and main.habitats.patches[0].self_modulate.v < 0.5,
 		"evening replaces pollinators with local lights on the grass")
 	var lanterns = main.world.lanterns
 	var point: Vector3 = lanterns.lamps[0].position
@@ -48,7 +48,7 @@ func check_lighting(desktop, main, portrait, store) -> void:
 	desktop.apply_lighting("day")
 	sky.update(source + 5400.0)
 	check(sky.hour == 13.0 and sky.phase.x == 1 and not main.world.lanterns.visible and
-		main.habitats.patches[0].self_modulate.a == 1 and sky.phase.y == 0 and sky.phase.z == 0,
+		main.habitats.patches[0].self_modulate == Color.WHITE and sky.phase.y == 0 and sky.phase.z == 0,
 		"fixed daylight stays at midday without sunset colors")
 	var high: float = sky.elevation
 	desktop.apply_lighting("fast")
@@ -167,6 +167,7 @@ func check_birds(desktop, main, portrait, store) -> void:
 
 
 func run() -> void:
+	preload("res://world/wildlife/visitors.gd").fixed_seed = 21
 	var prefix := "user://desktop-test-%d" % Time.get_ticks_usec()
 	var store := Store.new(prefix)
 	var desktop := Preview.new()
@@ -202,11 +203,11 @@ func run() -> void:
 	check(bank.growth == 5 and bank.flowers.mesh == mesh, "petals open on the same rooted mesh")
 	check_birds(desktop, main, portrait, store)
 	main.preview_day(150)
-	check(main.visitors.unlocked == [70] and not main.visitors.bear.visible and
-		not main.visitors.buck.visible and main.world.garden_view.garden.day == 150,
+	check(main.visitors.unlocked == [70] and not out(main.visitors.bear) and
+		not out(main.visitors.buck) and main.world.garden_view.garden.day == 150,
 		"day 150 keeps frogs and removes the bear and deer")
 	main.preview_day(160)
-	check(main.visitors.bear.visible and not main.visitors.buck.visible, "day 160 adds the bear")
+	check(out(main.visitors.bear) and not out(main.visitors.buck), "day 160 adds the bear")
 	main.preview_day(0)
 	check(not main.visitors.visible and not portrait.visitors.visible and
 		main.world.garden_view.garden.day == 0 and main.world.garden_view.garden.count("flower") == 0,
@@ -227,7 +228,19 @@ func run() -> void:
 		portrait.world.get_node("Environment").environment.sky.sky_material,
 		"separate worlds and independent sky framing")
 	check(not main.panel.visible and not portrait.panel.visible, "no settings panel on the desktop")
+	for copy in desktop.find_children("*", "TextureRect", true, false):
+		if copy.texture == main.landscape.view.get_texture():
+			check(copy.material != null and copy.material == main.landscape.material, "a second screen gets the same contrast and color")
 	if DisplayServer.get_name() != "headless":
+		# The last pass over the picture sets its contrast. Without it every pixel must be the camera's own.
+		var grades := {}
+		for scene in desktop.views.values():
+			grades[scene] = scene.landscape.material
+			scene.landscape.material = null
+		for rect in desktop.find_children("*", "TextureRect", true, false):
+			if not grades.has(rect):
+				grades[rect] = rect.material
+				rect.material = null
 		for i in 8:
 			await RenderingServer.frame_post_draw
 		var actual := root.get_texture().get_image()
@@ -239,9 +252,93 @@ func run() -> void:
 			expected.resize(screen.size.x, screen.size.y, Image.INTERPOLATE_NEAREST)
 			check(expected.get_data() == actual.get_region(screen).get_data(),
 				"every displayed pixel matches the intended camera at %s" % screen)
-	for cap in [60, 90, 120]:
-		desktop.apply_limit(cap)
-		check(Engine.max_fps == cap and Engine.physics_ticks_per_second == 30, "render limit %d with independent simulation" % cap)
+		for owner in grades:
+			(owner if owner is TextureRect else owner.landscape).material = grades[owner]
+	check(desktop.refreshes_per_frame(144.0, 120) == 1 and desktop.refreshes_per_frame(144.0, 60) == 2 and
+		desktop.refreshes_per_frame(240.0, 120) == 2 and desktop.refreshes_per_frame(60.0, 30) == 2 and
+		desktop.refreshes_per_frame(165.0, 1000) == 1 and desktop.refreshes_per_frame(240.0, 1000) == 2 and
+		desktop.refreshes_per_frame(180.0, 1000) == 1 and desktop.refreshes_per_frame(360.0, 1000) == 2, "every limit becomes a whole number of refreshes")
+	for screen_rate in [60.0, 144.0]:
+		for cap in [60, 90, 120]:
+			desktop.refresh = screen_rate
+			desktop.frame_limit = -1
+			desktop.apply_limit(cap)
+			check(Engine.max_fps == 0 and Engine.physics_ticks_per_second == 30 and
+				desktop.gated == (screen_rate > 100.0 and cap < 120), "limit %d on a %d Hz screen follows the screen" % [cap, screen_rate])
+	desktop.frame_limit = -1
+	desktop.apply_limit(60)
+	var drawn := 0
+	var tick := 1000000.0
+	for i in 20:
+		desktop.gate(int(tick))
+		tick += 1000000.0 / 144.0
+		drawn += int(not paused and main.landscape.view.render_target_update_mode == SubViewport.UPDATE_ALWAYS)
+	check(drawn == 10, "at 144 Hz a 60 FPS limit draws on every second refresh (%d of 20)" % drawn)
+	desktop.late = 0
+	drawn = 0
+	for i in 20:
+		# Every picture takes the computer one and a half refreshes. The screen shows it after two.
+		desktop.gate(int(tick))
+		tick += (2.0 if desktop.drawing else 1.0) * 1000000.0 / 144.0
+		drawn += int(desktop.drawing)
+	check(drawn == 20 and desktop.late == 0, "a picture that takes two refreshes is not held back for a third, nor called late (%d, %d)" % [drawn, desktop.late])
+	desktop.gate(int(tick + 2000000.0 / 144.0))
+	check(desktop.late == 1, "one that takes four is late")
+	# Whatever the pace and however slow the computer, the valley's clock agrees with the one on the wall.
+	var drift := 0.0
+	for pace: Array in [[2, 1], [2, 2], [2, 3], [3, 1], [3, 2], [3, 4], [5, 1], [5, 3], [5, 5]]:
+		desktop.set_hold(pace[0])
+		tick = 1000000.0
+		var length := 0.0
+		var valley_clock := 0.0
+		var wall_clock := 0.0
+		var begun := -1.0
+		for i in 60:
+			var scale := Engine.time_scale
+			desktop.gate(int(tick))
+			if desktop.drawing:
+				if begun < 0.0:
+					begun = tick
+				else:
+					valley_clock += length * scale
+					wall_clock = (tick - begun) * 144.0 / 1000000.0
+			var asleep: bool = not desktop.drawing and pace[0] > 3 and (tick - desktop.last_drawn) * 144.0 / 1000000.0 < 1.5
+			length = float(pace[1]) if desktop.drawing else (pace[0] - 2.0 if asleep else 1.0)
+			tick += length * 1000000.0 / 144.0
+		drift = maxf(drift, absf(valley_clock / wall_clock - 1.0))
+	check(drift < 0.001, "the valley runs neither fast nor slow at any pace (%.1f %% off)" % (100.0 * drift))
+	desktop.set_hold(2)
+	check(is_equal_approx(desktop.refresh_like(desktop.refresh * 1.004), desktop.refresh), "a rate within one percent is the same screen")
+	# A computer that cannot keep up gets fewer pictures at an even pace, and later another chance.
+	desktop.apply_limit(120)
+	for second in 7:
+		desktop.paced_from = Time.get_ticks_msec() - 1001
+		desktop.paced_frames = 120
+		desktop.late = 30
+		desktop.last_frame = Time.get_ticks_usec()
+		desktop.watch_pace()
+	check(desktop.hold == 2, "pictures that keep coming late are halved evenly")
+	desktop.apply_limit(0)
+	desktop.apply_limit(120)
+	check(desktop.hold == 2, "hidden and shown again, it remembers what this computer can do")
+	desktop.retry_at = Time.get_ticks_msec() - 1
+	desktop.gated = false
+	desktop.watch_pace()
+	check(desktop.hold == 1, "and later it tries the full rate again, however slow it was")
+	desktop.learned.clear()
+	# An order that arrives between two pictures must not leave the picture standing.
+	for order in ["30 sharp", "1000 sharp", "0 sharp", "60 sharp"]:
+		desktop.frame_limit = -1
+		desktop.apply_limit(60)
+		while desktop.drawing:
+			desktop.gate()
+		desktop.obey(order)
+		check(desktop.drawing and main.landscape.view.render_target_update_mode == SubViewport.UPDATE_ALWAYS and
+			main.world.mirror.render_target_update_mode == SubViewport.UPDATE_ALWAYS and paused == order.begins_with("0"), "nothing stays frozen after the order '%s'" % order)
+	desktop.apply_limit(120)
+	desktop.refresh = 60.0
+	desktop.frame_limit = -1
+	desktop.apply_limit(60)
 	desktop.apply_limit(0)
 	var clock: float = main.world.time
 	await process_frame
@@ -287,7 +384,11 @@ func check_desktop_pixels(desktop, main) -> void:
 		desktop.apply_quality(mode)
 		for frame in 5:
 			await RenderingServer.frame_post_draw
-		var pixel: int = {"classic": 6, "sharp": 2, "native": 1}[mode]
+		var pixel: int = {"classic": 4, "sharp": 2, "native": 1}[mode]
+		var grade: Material = main.landscape.material
+		main.landscape.material = null
+		await RenderingServer.frame_post_draw
+		await RenderingServer.frame_post_draw
 		var flies = main.visitors.near_frog.flies
 		var pixels: float = Pixels.detail_scale(flies.get_viewport().get_camera_3d()) * pixel
 		var bank = main.habitats.patches[0]
@@ -310,3 +411,9 @@ func check_desktop_pixels(desktop, main) -> void:
 		for image in [expected, actual]:
 			image.convert(Image.FORMAT_RGB8)
 		check(actual.get_data() == expected.get_data(), "%s matches every desktop pixel at 2560x1600" % mode)
+		main.landscape.material = grade
+
+
+## Whether an animal has moved in and can be seen.
+func out(body: Node3D) -> bool:
+	return body != null and body.visible

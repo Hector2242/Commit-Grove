@@ -72,6 +72,12 @@ static func cut(terrain) -> void:
 			terrain.heights[index] = lerpf(existing,bed,blend)
 
 
+## Boulders where the brook comes over the brow of the hill, as mesh, place, size and turn.
+## On a 16:9 screen this is the first of it anyone sees.
+const BROW := [["boulder_c",Vector2(-19.36,-7.98),0.70,0.7],["boulder_a",Vector2(-20.45,-9.75),1.35,2.1],
+	["boulder_d",Vector2(-18.82,-7.72),0.38,1.4],["boulder_b",Vector2(-20.05,-8.05),0.52,0.2]]
+
+
 func _ready() -> void:
 	var stream := SurfaceTool.new()
 	stream.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -101,10 +107,16 @@ func _ready() -> void:
 				var shape := Vector3(1.16,rng.randf_range(0.48,0.87),0.84)*s
 				var basis_rock := Basis(Vector3.UP,rng.randf_range(-PI,PI)).scaled(shape)
 				var key: String = ["boulder_a","boulder_b","boulder_c","boulder_d"][rng.randi()%4]
-				banks.append_from(rocks.kit[key],0,Transform3D(basis_rock,stone))
+				banks.append_from(rocks.small[key],0,Transform3D(basis_rock,stone))
 		if j>0:
 			for index in [0,1,2,2,1,3]:
 				stream.add_index(j*2-2+index)
+	for boulder: Array in BROW:
+		var spot: Vector2 = boulder[1]
+		var bulk: float = boulder[2]
+		banks.append_from(rocks.kit[boulder[0]],0,Transform3D(
+			Basis(Vector3.UP,boulder[3]).scaled(Vector3(1.1,0.8,0.9)*bulk),
+			Vector3(spot.x,ground.height_at(spot.x,spot.y)-0.2*bulk,spot.y)))
 	mesh = stream.commit()
 	var water := ShaderMaterial.new()
 	water.shader = preload("res://world/ecology/brook.gdshader")

@@ -15,7 +15,7 @@ func _init(zone: int, variant: int) -> void:
 
 
 func paint(canvas: Node2D, at: Vector2, spread: float, flip: bool, fade := 1.0) -> void:
-	var size: float = [0.48, 0.40, 0.48][species]
+	var size: float = [0.46, 0.27, 0.45][species]
 	var s := Vector2(-size if flip else size, size)
 	var ink := Color(colors[0], fade)
 	var bright := Color(colors[3], fade)

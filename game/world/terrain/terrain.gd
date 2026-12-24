@@ -9,6 +9,12 @@ const MAX_HEIGHT := 15.0
 ## World area under the heightmap in meters. Rect x and width run left to right,
 ## rect y and height run along world z from the far cliffs toward the viewer.
 const AREA := Rect2(-48.0, -64.0, 96.0, 80.0)
+## The meadow continues this far past the heightmap, under the viewer's feet. Portrait screens look
+## down there, and ultrawide ones see across the front of the left hill.
+const APRON := [2.0, 5.0, 9.0, 14.0, 22.0]
+## How far the banks run on past the sides, and how much they rise on the way.
+const BANK_REACH := 160.0
+const BANK_RISE := 6.0
 ## An 8-bit image stores height in steps of about 8 cm. Smoothing hides those steps on gentle slopes.
 const SMOOTHING_PASSES := 2
 
@@ -66,6 +72,12 @@ func steepness_at(x: float, z: float) -> float:
 	return 1.0 - Vector3(-slope_x, 2.0 * step, -slope_z).normalized().y
 
 
+## Like height_at, but it also follows the banks beyond both sides of the heightmap.
+func bank_height_at(x: float, z: float) -> float:
+	var beyond := maxf(AREA.position.x - x, x - AREA.end.x)
+	return height_at(x, z) + maxf(0.0, beyond) / BANK_REACH * BANK_RISE
+
+
 ## The heightmap area as (x, z, width, depth), the form the lake shader expects.
 func area_vector() -> Vector4:
 	return Vector4(AREA.position.x, AREA.position.y, AREA.size.x, AREA.size.y)
@@ -98,7 +110,7 @@ func build_mesh() -> ArrayMesh:
 		for row in rows:
 			var inner := row * columns + edge
 			var outer := vertices.size()
-			vertices.append(vertices[inner] + Vector3(side * 160.0, 6.0, 0.0))
+			vertices.append(vertices[inner] + Vector3(side * BANK_REACH, BANK_RISE, 0.0))
 			normals.append(Vector3.UP)
 			if row > 0:
 				var a := inner - columns
@@ -107,6 +119,33 @@ func build_mesh() -> ArrayMesh:
 					indices.append_array([a, b, inner, b, outer, inner])
 				else:
 					indices.append_array([b, a, outer, a, inner, outer])
+	# Carry the front edge on toward the viewer, banks included. Ease the
+	# painted bumps out so no long ridges point at the camera.
+	var last: Array[int] = [columns * rows + rows - 1]
+	for column in columns:
+		last.append((rows - 1) * columns + column)
+	last.append(columns * rows + 2 * rows - 1)
+	var edge_heights := PackedFloat32Array()
+	for i in last:
+		edge_heights.append(vertices[i].y)
+	for k in APRON.size():
+		var next: Array[int] = []
+		var calm := smoothstep(0.0, 14.0, APRON[k])
+		for j in last.size():
+			var level := edge_heights[j]
+			var reach := 9
+			var mean := 0.0
+			var count := 0
+			for near in range(maxi(0, j - reach), mini(last.size(), j + reach + 1)):
+				mean += edge_heights[near]
+				count += 1
+			level = lerpf(level, mean / count, calm)
+			next.append(vertices.size())
+			vertices.append(Vector3(vertices[last[j]].x, level, AREA.end.y + APRON[k]))
+			normals.append(Vector3.UP)
+		for j in last.size() - 1:
+			indices.append_array([last[j], last[j + 1], next[j], last[j + 1], next[j + 1], next[j]])
+		last = next
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = vertices

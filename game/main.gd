@@ -20,6 +20,8 @@ var mirror_of: Control
 # Only presentation uses these. Saves and GitHub callbacks keep their real ledger.
 var preview_grove: Grove
 var preview_garden: Garden
+## True when the current preview is a small step forward from the last one.
+var preview_steps_on := false
 
 @onready var landscape := $Landscape
 @onready var world := $Landscape/View/World
@@ -48,6 +50,8 @@ var previous_mode := Window.MODE_WINDOWED
 func _ready() -> void:
 	remember_mode = store == null and mirror_of == null
 	if remember_mode:
+		# The window follows the monitor. The project's own limit is only for tools.
+		Engine.max_fps = 0
 		profile = read_profile()
 		store = SaveStore.new(profile_path(profile))
 	elif not mirror_of:
@@ -67,6 +71,7 @@ func _ready() -> void:
 		nest.calls_enabled = "--chick-calls" in OS.get_cmdline_user_args()
 	habitats.setup(world.terrain)
 	world.light_changed.connect(light_wildlife)
+	world.starting_over.connect(landscape.dissolve)
 	add_child(panel)
 	panel.setup(self)
 	add_child(source)
@@ -199,6 +204,9 @@ func preview_day(day: int) -> void:
 		return
 	if day == (-1 if preview_grove == null else preview_grove.active_days()):
 		return
+	# Stepping a preview forward grows the grove from where it stands.
+	var before := -1 if preview_grove == null else preview_grove.active_days()
+	preview_steps_on = before >= 0 and day > before and day - before <= 45
 	preview_grove = null
 	preview_garden = null
 	if day >= 0:
@@ -228,11 +236,12 @@ func show_world(reaction: String, landed: Array = []) -> void:
 	if reaction != "silent" and DisplayServer.get_name() != "headless" and get_window().mode == Window.MODE_MINIMIZED:
 		hidden_reaction = "day" if reaction == "day" or hidden_reaction == "day" else "extra"
 		reaction = "silent"
-	var animate: bool = reaction == "day" and not shown.reduced_motion and not world.paused
+	var stepping := preview_grove != null and reaction == "preview" and preview_steps_on
+	var animate: bool = (reaction == "day" or stepping) and not shown.reduced_motion and not world.paused
 	# A same-day commit can arrive while changing profiles. Reuse the
 	# rendered terrain and trees only if they belong to this garden.
 	if reaction != "extra" or world.garden_view.garden != plants:
-		world.show_growth(shown.active_days(), shown.species, plants, landed, animate)
+		world.show_growth(shown.active_days(), shown.species, plants, landed, animate, stepping)
 	# Pause foliage and petal effects independently from the lake clock.
 	RenderingServer.global_shader_parameter_set("wind_strength", 0.0 if shown.reduced_motion else world.WIND_STRENGTH)
 	for tree in world.garden_view.trees.values():
@@ -246,20 +255,22 @@ func show_world(reaction: String, landed: Array = []) -> void:
 	nest.present(shown.active_days(), shown.reduced_motion)
 	light_wildlife(world.lighting.phase.x)
 	habitats.reduced_motion = shown.reduced_motion
-	show_patches("silent" if world.paused else reaction)
+	show_patches("silent" if world.paused else ("day" if stepping else reaction))
 	panel.update_info()
 	presentation_changed.emit(reaction, landed)
 
 
 func light_wildlife(daylight: float) -> void:
+	# The insects are drawn flat over the scene, so hand them its light.
+	# They sleep on the flowers at night and stay as dim as the petals.
+	var tint := Color("33426b").lerp(Color.WHITE, daylight)
+	tint = tint.lerp(Color("d99a78"), 0.42 * maxf(world.lighting.phase.y, world.lighting.phase.z) * daylight)
 	for patch in habitats.patches+habitats.glades:
-		patch.self_modulate.a = smoothstep(0.48, 0.96, daylight)
+		patch.self_modulate = tint
 	if visitors.far_frog:
 		for pond in [visitors.far_frog, visitors.near_frog]:
 			pond.flies.darkness = 1.0 - daylight
 			pond.flies.queue_redraw()
-	if visitors.bear:
-		visitors.bear.school.waves.modulate = Color("76a5e1").lerp(Color.WHITE, daylight)
 
 
 func _notification(what: int) -> void:
@@ -276,7 +287,7 @@ func show_patches(reaction: String) -> void:
 	var shown := preview_grove if preview_grove else grove
 	if reaction == "day" and not shown.reduced_motion:
 		var bank: Vector2 = Habitats.BANKS[shown.habitat()]
-		RenderingServer.global_shader_parameter_set("bank_gust", Vector3(bank.x, bank.y, world.time))
+		RenderingServer.global_shader_parameter_set("bank_gust", Vector3(bank.x, bank.y, world.shader_time()))
 	elif reaction == "silent":
 		RenderingServer.global_shader_parameter_set("bank_gust", Vector3(0, 0, -10))
 	habitats.present(shown.active_days(), shown.habitat(), shown.step(), counts(shown), shown.variants, reaction)

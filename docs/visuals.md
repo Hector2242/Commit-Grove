@@ -6,11 +6,11 @@ This guide follows one frame from the window down to the pixels. Each section sa
 
 `game/main.tscn` holds three things. `Lab` is the root and owns the controls. `Landscape` is a `SubViewportContainer` that shows the world. `View` is a small `SubViewport` with `world/world.tscn` inside it.
 
-Godot renders the world into `View` at a low resolution, 480×270 on a 1080p screen. `Landscape` then draws that small image scaled up by a whole number with nearest-neighbor filtering, so every world pixel becomes a crisp square block. The controls are drawn afterwards at the window's full resolution, which keeps their text sharp.
+Godot renders the world into `View` at a low resolution, 960×540 on a 1080p screen with the default quality. `Landscape` then draws that small image scaled up by a whole number with nearest-neighbor filtering, so every world pixel becomes a crisp square block. The controls are drawn afterwards at the window's full resolution, which keeps their text sharp.
 
 ## Even pixels on any screen
 
-`game/world/pixel_view.gd` picks the scale. `pixel_size()` uses the smaller of the screen height and two thirds of its width, divides by `target_rows` and rounds to a whole number. `view_size()` then sizes `View` to cover the screen. The project aims for 270 rows. At 1920×1080 each world pixel is then 4×4 screen pixels, and at 2560×1440 it is 5×5, with 512×288 world pixels. The container cancels the UI stretch independently on each axis to avoid rounding errors at odd widths. At narrow aspect ratios the camera opens its vertical field of view and reframes the horizon, keeping the falls and both banks visible. Wider displays reveal additional pines and extended terrain on both sides.
+`game/world/pixel_view.gd` picks the scale. `pixel_size()` uses the smaller of the screen height and two thirds of its width, divides by `target_rows` and rounds to a whole number. `view_size()` then sizes `View` to cover the screen. The standalone window aims for 360 rows. The wallpaper aims for 720 (Sharp), 360 (Classic) or one row per screen row (Native), see `ROWS` in `desktop.gd`. With Sharp, each world pixel is 2×2 screen pixels at 1920×1080 and at 2560×1440. The container cancels the UI stretch independently on each axis to avoid rounding errors at odd widths. At narrow aspect ratios the camera opens its vertical field of view and reframes the horizon, keeping the falls and both banks visible. Wider displays reveal additional pines and extended terrain on both sides.
 
 To change the pixel size, select `Landscape` in `main.tscn` and edit **Target Rows** in the Inspector. Fewer rows give chunkier pixels.
 
@@ -24,25 +24,27 @@ This renderer writes shader colors straight to the screen. Converting them to li
 
 ## Light in flat steps
 
-`game/world/shaders/pixel_light.gdshaderinc` replaces Godot's smooth lighting for every lit material. It measures how directly a surface faces the sun, multiplies by the shadow, and rounds the result to a few levels. That gives the flat bands of light that hand-shaded pixel art has.
+`game/world/shaders/pixel_light.gdshaderinc` replaces Godot's smooth lighting for every lit material. It measures how directly a surface faces the sun, multiplies by the shadow, and rounds the result to a few levels with a narrow soft edge between them. That gives the flat bands of light that hand-shaded pixel art has. The number of levels is the shader global `light_bands`, in **Project Settings > Globals > Shader Globals**.
 
-The number of levels is the shader global `light_bands`, in **Project Settings > Globals > Shader Globals**. The sun and the ambient light are the `Sun` and `Environment` nodes in `world/world.tscn`. The sun is warm and high on the left. The ambient light is cool and blue, so shadows lean blue and lit ground leans warm.
+`game/world/sky/daylight.gd` moves the sun and the moon through the day, tints the ambient light and the haze, and sets the bloom. Late in the afternoon the sun stays low over the viewer's right shoulder for a while, so the cliff turns gold. The moon's shadows are thinner than the sun's. `clouds.gdshaderinc` lets the shade of drifting clouds pass over the ground, the plants and the animals alike.
+
+Crowns are no lids. While the sun's own picture is drawn, `plant.gdshader` leaves the same few gaps open through all the leaves of a tree (`sunward`), so flecks of light lie on the grass below and shift as the boughs rock.
+
+The last pass is `world/grade.gdshader`, a material on the enlarged picture. It sets contrast and saturation and darkens the corners a little.
 
 ## The land
 
 `game/world/terrain/heightmap.png` is a 193×161 grayscale image covering 96×80 m, so each pixel is 0.5 m. Black is 5 m below the water and white is 15 m above it. `terrain.gd` reads it once at startup, smooths it, builds the ground mesh, and answers `height_at(x, z)` and `steepness_at(x, z)`. The lake shader, the forest and the tests all ask it about the ground.
 
-`terrain.gdshader` picks a texture for each spot by rules. Steep ground is rock. Ground under the water is lake bed. A thin band above the water is sand. Steep banks are moss. Flat ground is grass or dry ground, depending on `grass_cover`. Flowers grow in drifts, depending on `flowers`. The choice only changes from one texture pixel to the next, so borders between materials are stepped like hand-drawn pixel art.
+`terrain.gdshader` paints each spot by height and steepness. The hill behind the falls is seen almost edge on, where flat paint would smear into stripes, so it is painted the way it is seen (`as_seen()`). Steep ground is stone, painted by `stone_paint()` in `shaders/stone.gdshaderinc`: tall fitted blocks, each with its own tone, a lit edge toward the sky, a dark joint below it, and moss in the damp ones. Ground under the water is sand and pebbles. The beach is wet up to where the last wave reached. Everything else is turf, where `grass_cover` and a noise value agree that it has grown. The banks stay damp, so they are green from day 0. `turf()` in `shaders/turf.gdshaderinc` gives the ground and the blades on it the same color.
 
 `game/tools/make_heightmap.gd` made the first heightmap from hand-placed shapes: the lake ovals, the cliff with its notch, the tree's knoll and the far hills. After that the PNG is the source. Paint it in Aseprite to reshape the land. Godot reads an imported copy of the PNG, so run `--import` (see the README) or open the editor after you save it. `tests/scene_check.gd` will tell you if your edit floods the tree or drains the waterfall pool.
 
 ## Pixel textures
 
-`art_src/aseprite/make_textures.lua` paints seven 32×32 textures in Aseprite: grass, shaded grass, dry ground, sand, lake bed, moss and rock. It reads its colors from `palette.png`, so every texture pixel is a palette color, and `scene_check.gd` fails if one is not. Every shape wraps around the edges, so the textures tile without seams. It writes an `.aseprite` file for each texture into `art_src/aseprite/textures/` and the PNG Godot uses into `game/art/textures/`.
+The ground, the turf, the stone, the bark and the moss are painted by shaders in world space, so no tile ever repeats. Their noise is cut into cells about as large as a world pixel, which keeps the hand-set look.
 
-One copy of a ground texture covers 2.5 m from left to right. The camera looks down at a low angle, which squashes the ground on screen, so `ground_stretch` makes each tile twice as long toward the viewer. That keeps ground pixels roughly square on screen. A repeating tile is easy to spot on a big meadow. The shader breaks the pattern by switching to shaded grass in large patches and shifting the dry texture by half a tile there.
-
-To change a texture by hand, open its `.aseprite` file, paint with the Commit Grove palette, and export over the PNG. Rerunning the script overwrites hand edits.
+Earlier versions used tiles for this. `art_src/aseprite/make_textures.lua` paints six 32×32 textures in Aseprite, and `game/tools/make_rock.gd` a 128×128 rock tile. They are still in `game/art/textures/` for comparison captures, but the running game only takes the color of the seed mound from there. The leaves, blossoms, needles and seeds are still sprites, and `scene_check.gd` fails if one of them uses a color outside the palette. The one exception is `leaf_puffs.png`: it holds only light and dark, and `plant.gdshader` gives it the greens or pinks of its tree.
 
 ## Rocks
 
@@ -53,25 +55,35 @@ To change a texture by hand, open its `.aseprite` file, paint with the Commit Gr
 - Boulders come from the `PLACED` list, which is hand-written: mesh, position, size and turn.
 - Pebbles scatter in small clusters on the dry side of the waterline and at the foot of the cliff.
 
-Rocks never move, so all 96 of them are merged into one mesh and drawn with one draw call. `rock.gdshader` projects the rock texture onto each face from the side it faces most, and grows moss on faces that point almost straight up.
+Rocks never move, so all 96 of them are merged into one mesh and drawn with one draw call. `rock.gdshader` paints them with the same `stone_paint()` as the cliff and grows cushions of moss on boulders. The goats' ledges are built in `world/ecology/crag.gd`: it feels for the wall behind each one and stacks a few broken layers of rock against it, each leaning its own way. In winter icicles hang from them and snow piles up against the wall. The dwarf firs in the cracks come from `cling()` in `plants/forest.gd`.
 
 `scene_check.gd` checks every rock. None may float above the ground, show less than a quarter of its height above ground or water, stand in front of the falling water, or crowd the tree.
 
 ## Water
 
-`game/world/water/lake.gdshader` colors the lake by depth. It subtracts the ground height, read from the terrain's height texture, from the water surface. Shallow water is pale turquoise and deep water is darker. A foam line sits where the depth drops below a few centimeters. The ripples and sparkles advance in steps six times a second, like frames of a pixel animation.
+`game/world/water/lake.gdshader` colors the lake by depth. It subtracts the ground height, read from the terrain's height texture, from the water surface. It adds the light net on the shallow bed, a waterline that laps, and the reflection: `mirror.gd` draws the banks and the animals a second time from below the water at half size. It leaves out whatever the pond could not show anyway (`could_show()`): animals in the front meadow and most of the firs. It has a sun of its own without shadows, because shadows would have to be drawn all over again for it.
 
-`cascade.gd` builds a ribbon through the notch in the cliff. Its upstream rows sit between the banks. After the crest, the stream moves outward at constant speed while gravity accelerates the drop. `waterfall.gdshader` uses travel time along that curve to carry streaks over the lip. A few airborne drops scatter at impact. `foam.gdshader` draws the churn and expanding wavelets. When reshaping the cliff, adjust `STREAM`, `Waterfall` and `Foam` together. The original seed placement sightline in `world.gd` stays fixed to preserve saved gardens.
+Rings and wakes are real ones. `ripples.gd` keeps a small picture of the pond in which every splash, paddle stroke, fish back, muzzle and raindrop adds a ring. The rings spread, cross and fade there, and the lake shader bends the light and the reflection by their slope. A ring bulges and breaks up as it grows. Whoever swims fast drops them close together and keeps only the parts that spread to its sides, so that they join into the two open arms of a wake. `spray.gd` throws drops, each on its own arc, and `boil.gd` the white water that leaps back up under the falls.
+
+`cascade.gd` builds a ribbon through the notch in the cliff. Its upstream rows sit between the banks. After the crest, the stream moves outward at constant speed while gravity accelerates the drop. `waterfall.gdshader` uses travel time along that curve to carry streaks over the lip. Gaps open between its ropes on the way down. `foam.gdshader` draws the churn and expanding wavelets, and a bow stands in the spray while the sun is high. The brook comes over the brow of the hill between a few boulders (`BROW` in `brook.gd`), and the pond drains through a gap at its right shore (`outlet.gd`). When reshaping the cliff, adjust `STREAM`, `Waterfall` and `Foam` together. The original seed placement sightline in `world.gd` stays fixed to preserve saved gardens.
 
 ## Wildlife
 
-`game/world/wildlife/visitors.gd` reads the active day count after the garden has been restored or saved. No animal state is written to disk. The same milestone table drives the journal and the scene. The frogs move between pairs of floating pads, while the larger animals follow short paths tied to terrain height. Their footsteps track the distance traveled. At the ends of the paths, each animal pauses and pivots through a front view.
+`game/world/wildlife/visitors.gd` reads the active day count after the garden has been restored or saved and moves in whoever that day has earned. No animal state is written to disk. The same milestone table drives the journal and the scene.
 
-The animals use the same low-resolution 3D viewport as the plants. The world clock drives them at 16 steps per second. Reduce motion selects still poses. Each model instance can be reused after a profile switch.
+The large animals are split into what they want, how they move and what they look like.
 
-- `pond.gd` moves a frog between two pads. Its shader extends the hind legs and compresses the body at takeoff and landing. Each landing sends a ripple across the water.
-- `walker.gd` measures the terrain under the front and rear feet. Walk distance drives each stride. The bear shader bends the legs and lowers the head using the original mesh coordinates.
-- Both deer share a rigged asset. Each instance blends its walking, eating and idle tracks independently. The buck has antlers attached to the head bone. The coat shader uses vertex markings so the pale patches follow the neck as it moves.
+- `land.gd` is one grid over the whole valley. It knows where there is room to walk, how well each spot can be seen from the viewer's place, and where a crown or a boulder would hide an animal. The viewer never moves, so every tree is drawn once into a few small pictures (`Shade`), and `showing()` and `towering()` can tell whether the face of a grazing deer or of a bear on its hind legs would be behind the leaves. It finds ways for three body widths, and burrows and hidden ground cost extra. When a new tree has grown, another thread draws a new grid.
+- `mind.gd` is one animal's decisions: needs that grow with time, what it notices and from how far, and one short state machine per activity. To change behavior, start with `FEARS` at its top and the `choose_…` functions.
+- `creature.gd` is the body: it follows a path, bends around others, turns with its feet, places each hoof and never ends up in a boulder or in deep water. If somebody lies across the way, it finds out before it sets off (`across()`).
+- `valley.gd` holds them together: the clock they share, noises, the herd's alarm, bedtimes, dens.
+- `walker.gd` (bear and hoofed animals) and `prowler.gd` (wolf and raccoon) turn a body's state into a pose. `fur.gd` grows short hair on any mesh, and `antlers.gd` grows antlers from a short table of branches.
+
+The rest live in `world/ecology`: `crag.gd` the goats, `ridge.gd` the eagle, the swallows and the shape of a goose, `year.gd` the geese on their way south and the white stag, `run.gd` the salmon, `shore.gd` with `mallard.gd` and `brood.gd` the ducks, `squirrel.gd`, `understory.gd` the rabbits and the chipmunk, and `dragonflies.gd`. No two days in the valley are the same: `visitors.gd` rolls a new seed at every start, and the tests ask for a fixed one (`fixed_seed`). `tracks.gd` lays hoof prints and paw prints on lying snow, where they slowly fill up again.
+
+`bedtime.gd` only names the moment an animal turns in or gets up. An animal may leave the scene only at a den, a roost or a hollow. `rest_check.gd` runs a whole night and fails if anyone appears, vanishes, jumps or turns transparent anywhere else. `valley_check.gd` runs several valleys and fails if anyone walks through anyone, paces, circles, stays in one corner or slides on a planted foot.
+
+The animals use the same low-resolution 3D viewport as the plants and move on every frame. Reduce motion selects still poses.
 
 The optimized GLBs live in `game/art/wildlife`. To regenerate them, put the three originals listed in the asset credits in `art_src/packs`. Run the following command from the repository root and reimport in Godot. Append `--` and an input folder to use another directory.
 
@@ -81,9 +93,13 @@ The optimized GLBs live in `game/art/wildlife`. To regenerate them, put the thre
 
 ## Sky, haze and the clock
 
-`game/world/sky/sky.gdshader` maps the small downhill opening to a banded peach sky and two ridges. On a landscape screen the top ray points about one degree below horizontal. A taller frame reveals layered peaks, clouds and the sun through the `high_sky` shader parameter. `world/shaders/woodland.gdshaderinc` cools distant trees and admits warm light on the high slope. The oak material enables a crown highlight in `plant.gdshader`. The lake and waterfall share the world clock. The `Environment` resource adds depth fog that starts 36 m from the camera, so the far hills fade toward the haze color.
+`game/world/sky/sky.gdshader` maps the small downhill opening to a banded peach sky and two ridges. On a landscape screen the top ray points about one degree below horizontal. A taller frame reveals layered peaks, clouds and the sun through the `high_sky` shader parameter. The clouds are single heaps with a level base and a soft rim (`cumulus()`), and an overcast sky swallows them. `world/shaders/woodland.gdshaderinc` cools distant trees and admits warm light on the high slope. The oak material enables a crown highlight in `plant.gdshader`. The lake and waterfall share the world clock. The `Environment` resource adds depth fog that starts 36 m from the camera, so the far hills fade toward the haze color.
 
-Every animated shader reads the global `world_time`. `world.gd` advances it in `_process()`. Setting `paused` stops it. The capture tool pauses it so every screenshot matches.
+Every animated shader reads the global `world_time`. `world.gd` advances it in `_process()`, and setting `paused` stops it. Graphics cards count in 32-bit floats, which lose the time between two frames after half a day, so the clock starts over while the wallpaper is hidden, or after four hours at the latest. If somebody is looking, the last picture melts into the new one (`dissolve()` in `pixel_view.gd`). The global `grove_weather` holds cloud, wetness, lying snow and the lightning flash, so the ground, the rocks, the water, the plants and the coats answer the same storm. Rain, snow, mist, pollen and falling leaves are in `world/ecology/air.gd`. Each raindrop rolls a new place, speed and length from a hash every time it falls, in three layers from right in front to far off, and every splash looks different, so no pattern repeats. The fireflies are one layer of points in `world/sky/swarm.gd`.
+
+## Even pictures on any screen
+
+A screen changes its picture only on a refresh. `game/desktop.gd` turns the chosen frame rate into a whole number of refreshes per picture (`refreshes_per_frame`). With one refresh per picture, vertical sync alone sets the pace. With more, `gate()` lets the valley stand still in between while the finished picture is shown again, because sleeping would drift against the screen and make some pictures last longer than others. It goes by the clock and not by counting refreshes, so a picture that took two refreshes to draw is not made to wait for more. Only when more than three refreshes lie between two pictures does it sleep through part of the wait. `watch_pace()` notices when pictures keep coming late and drops to an even lower rate until the computer can keep up again. It also notices when the driver follows a slower second screen, by the evenness of the beat, and counts its refreshes from then on. The first rain, the first snow and every new resident are drawn once out of sight, so the graphics driver has them ready.
 
 ## Where the plants come from
 
@@ -122,8 +138,9 @@ Save version 3 keeps the plants, award history, visitor choices and commit IDs t
 
 - Every tree gets a `tree_view.gd`. From the sapling stage on, it shows the same wood from the Blender build, scaled down, with the stage's buds or a share of the full crown. A young tree therefore already has the bend and forks of the grown one.
 - Flowers are drawn in layers, one MultiMesh for each mesh and material. 240 flowers cost a handful of draw calls.
-- When a day is earned, a plant that changed stage grows over a moment, and a new seed flies from its parent to where it landed. A jump of many days plays one short catch-up instead.
+- When a day is earned, a plant that changed stage grows over about four seconds, leaves last, and the grass creeps outward, and a new seed flies from its parent to where it landed. A jump of many days plays one short catch-up instead.
 - `plants/meadow.gd` gives each grass clump the meadow cover at which it appears, so the meadow fills in without any clump moving.
+- `plants/snag.gd` builds the dead trunk behind the pond. The bear scratches its back on it and the owl sits on its broken top.
 - `plants/forest.gd` grows pines in 24 stands: older spreading pines in the middle of a stand, young narrow ones at its edge, the odd leaning one. The hill behind the main tree is kept clear, so the main tree stands against grass. A few PSX cards fill the far edge, each turned to face the camera once.
 - `PlantKit` in `plants/plant_kit.gd` maps each species and stage to its meshes and to the materials in `plants/materials/`.
 
@@ -135,7 +152,7 @@ The three beds reuse fixed locations and never consume the simulated flower budg
 
 ## Wind and petals
 
-`plants/wind.gdshaderinc` bends every plant along the shared `wind_direction`, with gusts that roll across the land. A plant bends by the square of its height share, so roots never move. Each material sets how far it bends (`sway`) and how late it follows (`lag`). Grass has no lag, so it moves first. Leaves and branches on one tree share the same sway, so leaves stay on their branches. The motion advances 12 times a second, like the water.
+`plants/wind.gdshaderinc` bends every plant along the shared `wind_direction`, with gusts that roll across the land. A plant bends by the square of its height share, so roots never move. Each material sets how far it bends (`sway`) and how late it follows (`lag`). Leaves and branches on one tree share the same sway, so leaves stay on their branches, and every spray of leaves trembles on its own. The meadow is one layer of real blades (`plants/turf.gd`). They make way for whoever stands in them and are a little darker close to a body. A gust crosses the meadow as a front (`gusts()`): it lays the blades over and shows their pale side, and `air.gd` lets petals, straw and leaves, or loose snow, run along behind it.
 
 `plants/petals.gd` lets a few pink petals go from real blossom positions every 6 to 12 seconds. They drift downwind and shrink away before they reach the ground. Seeds are brown with a white tuft, so the two never look alike.
 

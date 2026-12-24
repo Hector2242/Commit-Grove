@@ -1,13 +1,13 @@
 [gd_resource type="ShaderMaterial" load_steps=3 format=3]
 
 [ext_resource type="Shader" path="res://world/plants/plant.gdshader" id="1"]
-[ext_resource type="Texture2D" path="res://art/plants/oak_leaves.png" id="2"]
+[ext_resource type="Texture2D" path="res://art/plants/leaf_puffs.png" id="2"]
 
 [resource]
 shader = ExtResource("1")
 shader_parameter/albedo_texture = ExtResource("2")
 shader_parameter/alpha_cut = 0.5
-shader_parameter/oak_crown = true
+shader_parameter/puffs = true
 shader_parameter/sway_height = 7.0
 shader_parameter/sway = 0.09
 shader_parameter/lag = 0.6

@@ -80,19 +80,13 @@ void vertex() {
 		vec3 elbow = vec3(0.36*sign(rest.x),0.69+0.34*(grip.y-1.),0.66);
 		vec3 arm = mix(wrist+1.16*(rest-paw),elbow+rest-vec3(0.36*sign(rest.x),0.31,0.66),smoothstep(0.11,0.3,rest.y));
 		VERTEX = mix(VERTEX,arm,sit*front*(1.-smoothstep(0.34,0.62,rest.y)));
-	} else if (animal!=3) {
-		float neck = smoothstep(0.05,0.145,rest.y);
-		vec3 pivot = vec3(0.,0.113,0.05);
-		float a = turn*neck;
-		float b = dip*neck;
-		mat2 yaw = mat2(vec2(cos(a),-sin(a)),vec2(sin(a),cos(a)));
-		mat2 pitch = mat2(vec2(cos(b),sin(b)),vec2(-sin(b),cos(b)));
-		vec3 head = VERTEX-pivot;
-		head.yz = pitch*head.yz;
-		NORMAL.yz = pitch*NORMAL.yz;
-		head.xz = yaw*head.xz;
-		NORMAL.xz = yaw*NORMAL.xz;
-		VERTEX = head+pivot;
+	}
+	if (animal==3) {
+		// The strokes stay under the surface. A blade that broke through it showed as
+		// a loose sliver, because the water hides the arm that joins it to the shell.
+		float limb = max(smoothstep(0.33,0.45,abs(rest.x)),smoothstep(0.42,0.56,-rest.z));
+		float above = max(0., (MODEL_MATRIX*vec4(VERTEX,1.)).y+0.012);
+		VERTEX.y -= limb*above/length(MODEL_MATRIX[1].xyz);
 	}
 	level = (MODEL_MATRIX*vec4(VERTEX,1.)).y;
 }
@@ -114,25 +108,8 @@ void fragment() {
 		c *= 0.52 + 0.61*COLOR.r;
 		if (COLOR.r < 0.04) c = vec3(0.035,0.05,0.045);
 		c = mix(c,vec3(0.04,0.34,0.35),0.5*(1.-smoothstep(-0.18,0.04,level)));
-	} else if (animal==4) {
-		if (level < -0.035) discard;
-		vec3 down = vec3(0.92,0.72,0.37);
-		vec3 warm = vec3(0.71,0.43,0.20);
-		vec3 brown = vec3(0.24,0.145,0.083);
-		float cheek = smoothstep(-0.03,0.06,rest.z)*smoothstep(0.065,0.147,rest.y);
-		float back = smoothstep(0.005,0.105,rest.y)*(1.-smoothstep(-0.055,0.025,rest.z));
-		float stripe = 1.-smoothstep(0.012,0.023,abs(rest.y-(0.183+0.20*rest.z)));
-		stripe *= smoothstep(-0.024,0.035,rest.z)*smoothstep(0.018,0.047,abs(rest.x));
-		c = mix(warm,down,0.44+0.56*cheek);
-		c = mix(c,brown,max(max(back,stripe),smoothstep(0.225,0.263,rest.y)));
-		if (COLOR.r > 0.82 && COLOR.g < 0.67 && rest.z > 0.13) c = vec3(0.49,0.31,0.175);
-		if (COLOR.r < 0.025 && COLOR.g < 0.04) c = vec3(0.022,0.014,0.01);
-	} else {
-		if (level < -0.035) discard;
-		if (c.g > c.r*1.35) c = animal==0 ? vec3(0.07,0.36,0.28) : vec3(0.64,0.39,0.19);
-		else if (c.r>0.94 && c.b>0.45) c = animal==0 ? vec3(0.77,0.725,0.61) : vec3(0.68,0.48,0.30);
-		else if (c.r>0.4 && c.r<0.56) c = vec3(0.46,0.235,0.14);
 	}
+	c *= 1.0 + UV2.x;
 	ALBEDO = c*0.74;
 	EMISSION = c*sky_fill()*0.49;
 	if (animal==1) EMISSION += c*sky_fill()*(0.39+0.19*smoothstep(0.62,1.74,rest.y));

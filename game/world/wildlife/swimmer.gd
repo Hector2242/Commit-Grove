@@ -38,8 +38,13 @@ func swim(at: Vector3, velocity: Vector3, phase: float, fade: float, held: bool,
 	wake_strength = 0.0 if held else fade * (1.0 - smoothstep(0.08, 0.27, at.y-waterline))
 	var lip := at
 	var grip := smoothstep(0.0, 0.18, phase) if held else 0.0
-	var tilt := clampf(atan2(velocity.y, Vector2(velocity.x, velocity.z).length()), -0.65, 0.65)
+	# Out of the water it throws itself about: broadside, bent and flashing silver. From behind it
+	# would be a black stick.
+	var air := smoothstep(0.02, 0.22, at.y - waterline) if not held else 0.0
+	var tilt := clampf(atan2(velocity.y, Vector2(velocity.x, velocity.z).length()), -0.65 - 0.35 * air, 0.65 + 0.35 * air)
 	var yaw := atan2(-velocity.z, velocity.x)
+	if air > 0.0:
+		yaw = lerp_angle(yaw, 0.35 if cos(yaw) >= -0.05 else PI - 0.35, 0.86 * air)
 	if held:
 		at.y -= grip * (0.085 + 0.035 * chew)
 		at.z += 0.08 * grip
@@ -64,11 +69,12 @@ func swim(at: Vector3, velocity: Vector3, phase: float, fade: float, held: bool,
 		var beyond := 1.0 - smoothstep(1.35, 2.00, phase)
 		clip = Vector4(axis.x, axis.y, axis.z, -axis.dot(lip) - beyond - 0.076)
 	skin.set_shader_parameter("bite_plane", clip)
-	var size := LENGTH * proportion / 1.995 * (0.5 + 0.5 * fade if held else 1.0)
+	var size := LENGTH * proportion / 1.995 * (0.5 + 0.5 * fade if held else 1.0 + 0.42 * air)
 	var shape := Basis.from_scale(Vector3(1.0, 0.87, 1.0)) * Basis(Vector3.UP, 2.47)
 	transform = Transform3D(basis_swim * shape.scaled(Vector3.ONE * maxf(size, 0.001)), at)
 	var beat := 0.84 * (1.0 - exp(-phase * 1.32)) if held else phase
-	player.seek(fposmod(beat * 1.84, duration), true)
+	player.seek(fposmod(beat * 1.84 + 0.35 * air * sin(phase * 9.0), duration), true)
+	skin.set_shader_parameter("airborne", air if not held else 1.0)
 	arm.quaternion = rest
 	skin.set_shader_parameter("opacity", 1.0 - smoothstep(2.28, 2.48, phase) if held else fade)
 	skin.set_shader_parameter("waterline", waterline)

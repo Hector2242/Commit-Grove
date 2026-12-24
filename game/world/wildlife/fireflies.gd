@@ -150,7 +150,7 @@ func finish_strike(local_mouth: Vector3) -> void:
 		resolved = true
 		var actual := point(target)
 		aim = local_mouth + (aim - local_mouth).limit_length(RANGE)
-		if actual != Vector3.INF and actual.distance_to(aim) <= 0.155 and local_mouth.distance_to(actual) <= RANGE + 0.10:
+		if actual != Vector3.INF and actual.distance_to(aim) <= 0.130 and local_mouth.distance_to(actual) <= RANGE + 0.10:
 			hit = remove(target)
 			if hit:
 				aim = actual
@@ -243,7 +243,8 @@ func _draw() -> void:
 func spark(pos: Vector2, glow: float, i: int, close: float) -> void:
 	# Keep a small flying insect for daytime hunting. Its lantern comes on at dusk.
 	var lamp := Color("524631").lerp(Color("ffda48").lerp(Color("fffedf"), glow), darkness)
-	var radius := 0.87 + 0.22 * glow + 0.25 * close
+	# A midge by day. The lantern makes it look bigger after dark.
+	var radius := lerpf(0.54, 0.87, darkness) + 0.22 * glow * lerpf(0.4, 1.0, darkness) + 0.25 * close
 	var ink := Color("383421")
 	var folded := now >= contact and hit and i == target
 	var reach := 0.0 if folded else 0.5 + 0.5 * sin(now * 38.0 + i)

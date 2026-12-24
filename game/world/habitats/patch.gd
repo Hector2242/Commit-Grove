@@ -2,7 +2,10 @@ extends Node2D
 ## An anchored flower bed plus a visitor on the same design grid at any resolution.
 const Pollinator := preload("res://world/habitats/pollinator.gd")
 const Pixels := preload("res://world/pixel_view.gd")
+const Bedtime := preload("res://world/wildlife/bedtime.gd")
+const KINDS := ["Butterfly", "Bumblebee", "Dragonfly"]
 const GROW_SECONDS := 2.25
+const CLOSE_SECONDS := 0.9
 const WIND := Color("e6ed91")
 var zone := 0
 var anchor := Vector3.ZERO
@@ -31,6 +34,15 @@ var flowers := preload("res://world/habitats/flower_bed.gd").new()
 var start_stage := 0.0
 var growth := 0.0
 var breeze := 0.0
+var hours: Bedtime
+## The flower it sleeps on, and how far its wings are closed.
+var roost := 0
+var fold := 0.0
+var buried := 0.0
+## Where the blooms stood when they began to close, or 0. New colors and a
+## replay wait until the old flowers are shut.
+var closing_from := 0.0
+var repaint := false
 
 
 func _ready() -> void:
@@ -55,7 +67,7 @@ func show_stage(next: int, style: int, effect: String) -> void:
 		return
 	if style != variant:
 		guest = Pollinator.new(zone, style)
-		flowers.palette(style)
+		repaint = true
 		variant = style
 	elif next == growth and effect == "silent" and not still and reaction != "replay":
 		return
@@ -66,9 +78,17 @@ func show_stage(next: int, style: int, effect: String) -> void:
 	reaction = effect
 	start_stage = stage
 	if not still and effect == "day":
-		start_stage = growth if growth < stage else maxf(0.0, stage - 1.0)
+		start_stage = growth if growth <= stage else maxf(0.0, stage - 1.0)
 	elif not still and effect in ["replay", "preview"]:
 		start_stage = 0.0
+	closing_from = 0.0
+	if repaint and previous > 0 and growth > 1.7:
+		start_stage = minf(start_stage, 1.7)
+	if not still and previous > 0 and growth > start_stage + 0.3:
+		closing_from = growth
+	else:
+		flowers.palette(variant)
+		repaint = false
 
 	if previous < 4 or next < 4 or effect in ["preview","replay"]:
 		mode = ""
@@ -110,16 +130,32 @@ func sync_visitor() -> void:
 	flying = leader.flying
 	visible_guest = leader.visible_guest
 	heading = leader.heading
+	fold = leader.fold
+	buried = leader.buried
+	mode = leader.mode
+	closing_from = leader.closing_from
+	if repaint and closing_from == 0.0:
+		flowers.palette(variant)
+		repaint = false
 
 
 func update_growth() -> void:
-	var part := smoothstep(0.0, GROW_SECONDS, elapsed)
-	growth = stage if still else lerpf(start_stage, stage, part)
+	if closing_from > 0.0 and elapsed >= CLOSE_SECONDS:
+		closing_from = 0.0
+		elapsed = 0.0
+		if repaint:
+			flowers.palette(variant)
+			repaint = false
+	if closing_from > 0.0:
+		growth = lerpf(closing_from, start_stage, smoothstep(0.0, CLOSE_SECONDS, elapsed))
+	else:
+		growth = stage if still else lerpf(start_stage, stage, smoothstep(0.0, GROW_SECONDS, elapsed))
 	breeze = 0.0
 	if not still and reaction != "silent":
 		breeze = sin(PI * smoothstep(0.1, 2.0, elapsed))
 	flowers.paint.set_shader_parameter("stage", growth)
-	flowers.paint.set_shader_parameter("clock", elapsed)
+	# Both sways fit a whole number of times into 200 pi seconds, so starting over does not show.
+	flowers.paint.set_shader_parameter("clock", elapsed if elapsed < 60.0 else 60.0 + fposmod(elapsed - 60.0, TAU * 100.0))
 	flowers.paint.set_shader_parameter("gust", breeze)
 	if pollinated and (stage >= 4 or (reaction != "silent" and elapsed < 4.8) or elapsed == 0.0):
 		queue_redraw()
@@ -164,20 +200,38 @@ func visitor_step(dt: float) -> void:
 		return
 	var world: Node = get_parent().get_parent()
 	var weather = world.weather
-	var daylight: float = world.lighting.phase.x
 	var threat := false
 	if weather.nest and weather.nest.parent_bird and weather.nest.parent_bird.is_visible_in_tree():
 		threat = weather.nest.parent_bird.global_position.distance_squared_to(anchor+visitor_at)<4.0
-	var safe: bool = (daylight > 0.28 or reaction == "replay") and weather.rain < 0.58 and not threat
-	if not safe:
+	if hours == null:
+		hours = Bedtime.new(KINDS[zone], int(anchor.x * 13.0) + zone)
+	var wet: bool = weather.rain >= 0.58 or weather.snow >= 0.4 or weather.cover >= 0.5
+	var sleepy := hours.asleep(world.lighting.hour) and reaction != "replay"
+	fold = move_toward(fold, 1.0 if mode == "hide" and not flying else 0.0, dt * 1.7)
+	# Under lying snow it creeps down the stem and into the litter until the thaw.
+	var frozen: bool = weather.cover >= 0.5 and mode == "hide" and not flying and fold >= 1.0
+	buried = move_toward(buried, float(frozen), dt * 0.42)
+	if buried > 0.0 and not frozen:
+		return
+	if sleepy or wet or threat:
+		# Close the wings on a flower for the night. In the rain, or with the
+		# bluebird close by, cling to the stem under the petals instead.
 		if mode != "hide":
 			mode = "hide"
 			blossom = -1
-			destination = refuge
-		flying = visible_guest
+			roost = pick_roost(threat)
+			flying = visible_guest
+			if not visible_guest:
+				visible_guest = true
+				visitor_at = bloom_at(roost)
+				fold = 1.0
+		destination = bloom_at(roost) - Vector3.UP * (0.0 if sleepy and not wet else 0.17)
+		if not flying:
+			visitor_at = visitor_at.lerp(destination, 1.0 - exp(-dt * 6.0))
 	elif mode == "hide" or mode.is_empty():
 		if not visible_guest:
-			visitor_at = refuge
+			# Arrive from beyond the edge of the bed.
+			visitor_at = Vector3(refuge.x * 2.9, 2.7, 1.6)
 		mode = "seek"
 		flying = true
 		visible_guest = true
@@ -193,6 +247,7 @@ func visitor_step(dt: float) -> void:
 		flying = true
 		decision = 0.0
 	if mode == "wait":
+		visitor_at = bloom_at(roost)
 		if decision > 0.0:
 			decision -= dt
 			return
@@ -216,13 +271,10 @@ func visitor_step(dt: float) -> void:
 	if to_target.length_squared() < 0.018 and (blossom >= 0 or mode in ["hide","recover"]):
 		flying = false
 		velocity = Vector3.ZERO
-		if mode == "hide":
-			visible_guest = false
-		elif mode == "recover":
-			visible_guest = false
+		if mode == "recover":
 			mode = "wait"
 			decision = rng.randf_range(1.4,2.6)
-		else:
+		elif mode != "hide":
 			mode = "drink"
 			decision = rng.randf_range(0.75,2.2)
 
@@ -248,11 +300,28 @@ func choose_bloom(wind: float) -> void:
 		if growth < stage-0.05:
 			destination = refuge.lerp(Vector3(0.0,1.5,0.0),0.66)
 		else:
+			# Every flower is drained. Sit on one until the nectar is back.
 			mode = "recover"
-			destination = refuge
+			roost = pick_roost(false)
+			destination = bloom_at(roost)
 	else:
 		visible_guest = true
 	decision = rng.randf_range(0.51,1.09)
+
+
+## The nearest open flower, or the farthest one when something is after it.
+func pick_roost(away: bool) -> int:
+	var best := INF
+	var chosen := 0
+	for i in flowers.tips.size():
+		var phase := float((i+5)%7)/6.0
+		if smoothstep(2.3+phase*1.87,3.21+phase*1.76,growth) < 0.6:
+			continue
+		var gap := visitor_at.distance_to(bloom_at(i)) * (-1.0 if away else 1.0)
+		if gap < best:
+			best = gap
+			chosen = i
+	return chosen
 
 
 func bloom_at(index: int) -> Vector3:
@@ -273,16 +342,30 @@ func draw_visitor(t: float) -> void:
 	if still:
 		at = bloom_at(2)
 		motion = stage == 4
+		var world: Node = get_parent().get_parent()
+		if hours == null:
+			hours = Bedtime.new(KINDS[zone], int(anchor.x * 13.0) + zone)
+		fold = float(hours.asleep(world.lighting.hour))
+		motion = motion and fold == 0.0
 		if motion:
 			at += Vector3(0.4 if zone == 0 else -0.4,0.23,0.0)
-	elif not visible_guest:
+	elif not visible_guest or buried >= 1.0:
 		return
+	else:
+		at.y = lerpf(at.y, flowers.roots[maxi(roost, 0)].y + 0.08, smoothstep(0.0, 1.0, buried))
 	var projection := anchor+at
 	if camera.is_position_behind(projection):
 		return
 	var point := to_local(camera.unproject_position(projection))
-	point.y -= [3.7,4.3,4.8][zone]
-	var pose := 0.29+0.08*sin(t*3.1)
+	point.y -= [3.6,3.1,4.6][zone]
+	var pose := lerpf(0.29+0.08*sin(t*3.1), 0.02, smoothstep(0.0, 1.0, fold))
+	if not motion and fold < 0.5 and zone == 1:
+		# A bee at a flower never really stops. It works round the bloom with
+		# its wings going.
+		pose = wingbeat(t)*0.7
+		point += Vector2(1.5*sin(t*3.1)+0.5*sin(t*12.7),0.7*cos(t*4.3)+0.35*sin(t*15.1))
+	elif not motion and fold < 0.5:
+		pose = 0.34+0.26*sin(t*[2.3,0.0,1.1][zone])
 	if motion:
 		pose = wingbeat(t)
 		point += Vector2(sin(t*5.7)*1.8,cos(t*8.4)*1.7)

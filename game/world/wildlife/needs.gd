@@ -16,6 +16,11 @@ var last_review := -1.
 var last_choice := -1.
 var home := Vector2.ZERO
 var water := Vector2.ZERO
+## Where this animal sleeps at night. Naps and bad weather use home.
+var bed := Vector2.INF
+var bed_chosen := 0.0
+## True from the time it turns in until it gets up. Danger still wakes it.
+var bedtime := false
 var companion := Vector2.INF
 var companion_speed := Vector2.ZERO
 var attraction := 0.
@@ -76,6 +81,12 @@ func review(t: float, at: Vector2, moving: bool, eating: bool, danger: float,
 		reached[Vector2i(at.round())] = t
 	if reached.size()>14:
 		reached.erase(reached.keys()[0])
+	if bedtime and fear<=0.38:
+		action = "rest"
+		last_choice = t
+		if sleeping:
+			meals = 0
+		return
 	if fear>0.38 or wet>0.57:
 		action = "shelter"
 		last_choice = t
@@ -89,7 +100,7 @@ func review(t: float, at: Vector2, moving: bool, eating: bool, danger: float,
 	last_choice = t
 	var options := {"explore":0.28+curiosity*0.43, "feed":hunger,
 		"drink":thirst, "rest":fatigue*fatigue, "follow":social,
-		"shade":maxf(heat,0.)*fatigue, "sun":maxf(0.,-heat)*0.84}
+		"shade":maxf(heat,0.)*fatigue, "sun":maxf(0.,-heat)*0.84*smoothstep(0.02,0.24,light)}
 	if species=="Bear":
 		options["feed"] += 0.32*fish
 		if meals>=2:
@@ -105,6 +116,6 @@ func review(t: float, at: Vector2, moving: bool, eating: bool, danger: float,
 func destination() -> Vector2:
 	match action:
 		"drink": return water
-		"rest","shelter","shade": return home
+		"rest","shelter","shade": return bed if bedtime and bed.is_finite() else home
 		"follow": return companion
 	return Vector2.INF

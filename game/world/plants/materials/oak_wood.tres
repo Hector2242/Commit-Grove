@@ -1,14 +1,16 @@
-[gd_resource type="ShaderMaterial" load_steps=3 format=3]
+[gd_resource type="ShaderMaterial" load_steps=2 format=3]
 
 [ext_resource type="Shader" path="res://world/plants/plant.gdshader" id="1"]
-[ext_resource type="Texture2D" path="res://art/plants/bark_oak.png" id="2"]
 
 [resource]
 shader = ExtResource("1")
-shader_parameter/albedo_texture = ExtResource("2")
 shader_parameter/alpha_cut = 0.5
 shader_parameter/sway_height = 7.0
 shader_parameter/sway = 0.09
 shader_parameter/lag = 0.6
 shader_parameter/flutter = 0.0
 shader_parameter/crown_normals = false
+shader_parameter/bark = true
+shader_parameter/furrow = Vector3(0.150, 0.092, 0.075)
+shader_parameter/ridge = Vector3(0.385, 0.262, 0.180)
+shader_parameter/mossy = 1.0

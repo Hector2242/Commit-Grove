@@ -7,6 +7,8 @@ const Garden := preload("res://garden.gd")
 const TreeView := preload("res://world/plants/tree_view.gd")
 const PlantKit := preload("res://world/plants/plant_kit.gd")
 const GROW_SECONDS := 1.65
+## Neighbours start up to this much later, so a bed never rises as one.
+const STAGGER := 0.6
 const FLIGHT_SECONDS := 1.6
 ## Limit visible flights, even during a multi-day import.
 const MAX_FLIGHTS := 3
@@ -16,6 +18,8 @@ var terrain: Node
 var garden: RefCounted
 ## Tree views by plant id.
 var trees := {}
+## Slim and tall, low and spreading, and something in between, for the trees around the main one.
+const FIGURES := [Vector3(0.94, 1.06, 0.94), Vector3(0.92, 1.52, 0.92), Vector3(1.18, 0.88, 1.18)]
 ## The stage each flower showed last time, by plant id.
 var flower_stages := {}
 ## All the flowers in one commit share the same clock.
@@ -30,11 +34,13 @@ var flying := {}
 var layers := {}
 
 
-func show_garden(new_garden: RefCounted, main_species: String, landed: Array, animate: bool) -> void:
+## `same_grove` says that a new garden object is a later day of the one on screen, so its plants
+## keep growing from where they stand.
+func show_garden(new_garden: RefCounted, main_species: String, landed: Array, animate: bool, same_grove := false) -> void:
 	clear_flights()
 	growth_time = 0.0
 	growing.clear()
-	if new_garden != garden:
+	if new_garden != garden and not (same_grove and still_standing(new_garden)):
 		for tree in trees.values():
 			tree.hide()
 			tree.queue_free()
@@ -46,7 +52,7 @@ func show_garden(new_garden: RefCounted, main_species: String, landed: Array, an
 			show_tree(plant, main_species, animate)
 		else:
 			var stage := Garden.flower_stage(plant.age(garden.day))
-			if animate and flower_stages.get(plant.id, stage) != stage:
+			if animate and flower_stages.get(plant.id, "") != stage:
 				growing[plant.id] = true
 			flower_stages[plant.id] = stage
 	if animate:
@@ -65,6 +71,19 @@ func show_garden(new_garden: RefCounted, main_species: String, landed: Array, an
 	draw_flowers()
 
 
+## True when every tree on screen is also in `later`, at the same spot.
+func still_standing(later: RefCounted) -> bool:
+	if garden == null:
+		return false
+	var spots := {}
+	for plant in later.plants:
+		spots[plant.id] = plant.spot
+	for plant in garden.plants:
+		if spots.get(plant.id) != plant.spot:
+			return false
+	return true
+
+
 func show_tree(plant, main_species: String, animate: bool) -> void:
 	var view: Node3D = trees.get(plant.id)
 	if view == null:
@@ -73,12 +92,19 @@ func show_tree(plant, main_species: String, animate: bool) -> void:
 		view.position = ground_at(plant.spot)
 		# The main tree keeps its authored turn so its long limb reaches over the lake.
 		view.rotation.y = 0.0 if plant.id == 0 else randomish(plant.id) * TAU
+		view.figure = FIGURES[trees.size() % FIGURES.size()] if plant.id != 0 else Vector3.ONE
 		trees[plant.id] = view
 	var species: String = plant.species if plant.species != "" else main_species
 	# A green canopy is reversible. The saved child and its descendants stay Cherry.
 	if species == "Cherry" and main_species != "Cherry":
 		species = "Oak"
 	view.show_age(species, plant.age(garden.day), animate)
+
+
+func flower_size(plant) -> float:
+	# Keep the flowers, with shorter stems along the bear's path.
+	var path := Vector2(clampf(plant.spot.x, -3.5, 2.6), -11.4)
+	return (0.85 + 0.3 * randomish(plant.id + 7)) * lerpf(0.38, 1.0, smoothstep(0.80, 1.48, plant.spot.distance_to(path)))
 
 
 ## Writes every flower into the layer for its stage's meshes. Unused layers are emptied.
@@ -89,10 +115,7 @@ func draw_flowers() -> void:
 		if plant.kind != "flower" or flying.has(plant.id):
 			continue
 		var stage: String = flower_stages[plant.id]
-		var size := (0.85 + 0.3 * randomish(plant.id + 7)) * (LEAVES_SIZE if stage == "leaves" else 1.0)
-		# Keep the flowers, with shorter stems along the bear's path.
-		var path := Vector2(clampf(plant.spot.x, -3.5, 2.6), -11.4)
-		size *= lerpf(0.38, 1.0, smoothstep(0.80, 1.48, plant.spot.distance_to(path)))
+		var size := flower_size(plant) * (LEAVES_SIZE if stage == "leaves" else 1.0)
 		var place := Transform3D(Basis(Vector3.UP, randomish(plant.id) * TAU).scaled(Vector3.ONE * size), ground_at(plant.spot))
 		for part: Array in PlantKit.flower_parts(plant.species, stage):
 			var key := "%d:%d" % [part[0].get_instance_id(), part[1].get_instance_id()]
@@ -132,7 +155,7 @@ func animate_flowers() -> void:
 		var id: int = slot[3]
 		var start: Transform3D = slot[2]
 		var center: Vector3 = slot[4]
-		var t := growth_time / GROW_SECONDS
+		var t := maxf(0.0, growth_time - STAGGER * randomish(id + 31)) / GROW_SECONDS
 		var bloom: bool = flower_stages[id] == "bloom"
 		var height := lerpf(LEAVES_SIZE if bloom else 0.38, 1.0, smoothstep(0.0, 0.74, t))
 		var spread := lerpf(LEAVES_SIZE if bloom else 0.24, 1.0, smoothstep(0.07, 0.94, t))
@@ -182,7 +205,7 @@ func _process(delta: float) -> void:
 		return
 	growth_time += delta
 	animate_flowers()
-	if growth_time >= GROW_SECONDS:
+	if growth_time >= GROW_SECONDS + STAGGER:
 		growing.clear()
 		moving.clear()
 

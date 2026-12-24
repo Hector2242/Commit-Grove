@@ -34,14 +34,14 @@ try {
         if ($previewStart -lt 1) { throw 'Preview fixture did not run' }
         $limits = $lines[0..($previewStart - 1)]
         foreach ($views in 1, 2) {
-            $events = @($limits | Where-Object { $_ -match "^Wallpaper fps=(60|0|15|90|120) views=$views " })
+            $events = @($limits | Where-Object { $_ -match "^Wallpaper fps=(60|0|15|90|1000) views=$views " })
             if ($events.Length -ne 5 -or $events[0] -notmatch 'fps=60 .*rendering=true' -or
                 $events[1] -notmatch 'fps=0 .*world_time=([\d.]+) rendering=false') { throw "Invalid pause for $views views" }
             $clock = $Matches[1]
             if ($events[2] -notmatch 'fps=15 .*world_time=([\d.]+) rendering=true' -or $Matches[1] -ne $clock) {
                 throw "Simulation ran during pause for $views views"
             }
-            if ($events[3] -notmatch 'fps=90 .*rendering=true' -or $events[4] -notmatch 'fps=120 .*rendering=true') {
+            if ($events[3] -notmatch 'fps=90 .*rendering=true' -or $events[4] -notmatch 'fps=1000 .*rendering=true') {
                 throw "High frame limits failed for $views views"
             }
             Write-Host "PASS  Render loop and world clock stopped and resumed for $views views"

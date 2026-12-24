@@ -34,7 +34,7 @@ func build() -> void:
 	sprig(tree,trunk[6],Vector3(1.31,-0.27,0.17),0.36)
 	sprig(tree,trunk[7],Vector3(1.41,0.56,-0.64),0.32)
 	sprig(tree,trunk[7],Vector3(1.95,0.18,-0.18),0.31)
-	tree.finish(self,"PineSpur")
+	snowy(tree.finish(self,"PineSpur"))
 	for i in 6:
 		tiers.append(course(i))
 	for i in 2:
@@ -70,6 +70,11 @@ func build() -> void:
 				cap.quad(a,b,b*0.66+tip*0.72,a*0.66+tip*0.72,color)
 				cap.triangle(a*0.66+tip*0.72,b*0.66+tip*0.72,tip,color)
 			chips.append(cap.finish(self,"ShellCap",at))
+
+
+## Branches stay put long enough for snow to settle on them.
+static func snowy(part: MeshInstance3D) -> void:
+	(part.mesh.surface_get_material(0) as ShaderMaterial).set_shader_parameter("catches_snow", 1.0)
 
 
 func shell_point(x: float,y: float) -> Vector3:

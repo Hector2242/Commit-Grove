@@ -13,13 +13,6 @@
 [ext_resource type="Script" path="res://world/plants/meadow.gd" id="meadow_script"]
 [ext_resource type="Script" path="res://world/rocks/rocks.gd" id="rocks_script"]
 [ext_resource type="Shader" path="res://world/rocks/rock.gdshader" id="rock_shader"]
-[ext_resource type="Texture2D" path="res://art/textures/grass.png" id="grass_texture"]
-[ext_resource type="Texture2D" path="res://art/textures/shaded_grass.png" id="shaded_grass_texture"]
-[ext_resource type="Texture2D" path="res://art/textures/dry.png" id="dry_texture"]
-[ext_resource type="Texture2D" path="res://art/textures/sand.png" id="sand_texture"]
-[ext_resource type="Texture2D" path="res://art/textures/lakebed.png" id="lakebed_texture"]
-[ext_resource type="Texture2D" path="res://art/textures/moss.png" id="moss_texture"]
-[ext_resource type="Texture2D" path="res://art/textures/rock.png" id="rock_texture"]
 
 [sub_resource type="ShaderMaterial" id="sky_material"]
 resource_local_to_scene = true
@@ -49,18 +42,9 @@ fog_depth_end = 140.0
 
 [sub_resource type="ShaderMaterial" id="terrain_material"]
 shader = ExtResource("terrain_shader")
-shader_parameter/grass_texture = ExtResource("grass_texture")
-shader_parameter/shaded_grass_texture = ExtResource("shaded_grass_texture")
-shader_parameter/dry_texture = ExtResource("dry_texture")
-shader_parameter/sand_texture = ExtResource("sand_texture")
-shader_parameter/lakebed_texture = ExtResource("lakebed_texture")
-shader_parameter/moss_texture = ExtResource("moss_texture")
-shader_parameter/rock_texture = ExtResource("rock_texture")
 
 [sub_resource type="ShaderMaterial" id="rock_material"]
 shader = ExtResource("rock_shader")
-shader_parameter/rock_texture = ExtResource("rock_texture")
-shader_parameter/moss_texture = ExtResource("moss_texture")
 
 [sub_resource type="PlaneMesh" id="lake_mesh"]
 size = Vector2(40, 30)

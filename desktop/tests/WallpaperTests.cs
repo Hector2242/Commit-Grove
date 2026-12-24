@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
@@ -132,13 +133,13 @@ namespace CommitGrove
                 CheckMenuRestart(sandbox);
                 CheckTrayPanel();
                 var prefs = new Preferences(sandbox, sandbox);
-                Check(!prefs.AtLogin && prefs.PauseFullscreen && prefs.Fps == 60, "opt-in startup and default limits");
-                Check(prefs.Limit(false, true, false) == 0 && prefs.Limit(false, false, true) == 15, "fullscreen and battery");
+                Check(!prefs.AtLogin && prefs.PauseFullscreen && prefs.Fps == Preferences.MatchDisplay, "opt-in startup, matched to the display");
+                Check(prefs.Limit(false, true, false) == 0 && prefs.Limit(false, false, true) == 30, "fullscreen and battery");
                 Check(prefs.Quality == "sharp", "default image quality");
                 File.WriteAllLines(Path.Combine(sandbox, "wallpaper.ini"), new[] { "primary", "15", "off" });
                 prefs = new Preferences(sandbox, sandbox);
-                Check(prefs.Quality == "sharp" && prefs.Fps == 60 && !prefs.PauseFullscreen &&
-                    prefs.Display == "primary", "legacy caps migrate to 60 while preserving display and pause preferences");
+                Check(prefs.Quality == "sharp" && prefs.Fps == Preferences.MatchDisplay && !prefs.PauseFullscreen &&
+                    prefs.Display == "primary", "legacy caps migrate to the display rate while preserving display and pause preferences");
                 Check(prefs.Lighting == "local", "existing users default to local time");
                 Check(!prefs.ChickCalls, "chick audio is opt-in");
                 Check(prefs.Weather == "auto", "older settings default to changing weather");
@@ -160,14 +161,15 @@ namespace CommitGrove
                 Check(prefs.ChickCalls, "chick audio survives lighting changes");
                 prefs.Quality = "native";
                 prefs.PauseFullscreen = false;
-                foreach (int cap in new[] { 60, 90, 120 })
+                foreach (int cap in Preferences.FrameRates.Reverse())
                 {
                     prefs.Fps = cap;
                     prefs.Save();
                     prefs = new Preferences(sandbox, sandbox);
-                    Check(prefs.Limit(false, false, false) == cap && prefs.Limit(false, false, true) == 15,
+                    Check(prefs.Limit(false, false, false) == cap && prefs.Limit(false, false, true) == 30,
                         "saved frame cap and battery saver " + cap);
                 }
+                prefs.Fps = 120;
                 prefs.BatterySaver = false;
                 prefs.Display = "span";
                 prefs.Save();
@@ -192,6 +194,13 @@ namespace CommitGrove
                 Check(Layout.Current("missing").Area == Screen.PrimaryScreen.Bounds, "fallback for disconnected screen");
                 Check(Windows.Covers(left, left) && Windows.Covers(span.Area, above) &&
                     !Windows.Covers(new Rectangle(-1920, 0, 1920, 1040), left), "fullscreen and taskbar-sized exclusion");
+                var open = new List<Rectangle> { new Rectangle(0, 0, 1920, 1040), new Rectangle(1920, 0, 1440, 2560) };
+                Windows.Bury(open, new Rectangle(-8, -8, 1936, 1056));
+                Check(open.Count == 1, "a maximized window hides the wallpaper on its own screen only");
+                Windows.Bury(open, new Rectangle(1920, 0, 1440, 1200));
+                Check(open.Count == 1, "a window over half a screen leaves the rest in sight");
+                Windows.Bury(open, new Rectangle(1912, -8, 1456, 2576));
+                Check(open.Count == 0, "nothing left to see with every screen covered");
                 using (var app = new Form { StartPosition = FormStartPosition.Manual, ShowInTaskbar = false,
                     FormBorderStyle = FormBorderStyle.None, Bounds = Screen.PrimaryScreen.Bounds })
                 {
@@ -239,7 +248,7 @@ namespace CommitGrove
                         Windows.GetParent(r.Window) == r.Surface.Handle : r.Surface == null,
                         "separate layered host only on raised desktop");
                     Console.WriteLine("Renderer PID " + r.Child.Id);
-                    foreach (int fps in new[] { 60, 0, 15, 90, 120 })
+                    foreach (int fps in new[] { 60, 0, 15, 90, 1000 })
                     {
                         r.SetLimit(fps);
                         WaitFor(r, 1300);

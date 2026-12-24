@@ -6,12 +6,17 @@ const PlantKit := preload("res://world/plants/plant_kit.gd")
 const World := preload("res://world/world.gd")
 const Rocks := preload("res://world/rocks/rocks.gd")
 const Garden := preload("res://garden.gd")
-const COUNTS := {"grass_clump": 420, "rosette": 55}
+const COUNTS := {"grass_clump": 190, "rosette": 40}
+## Clumps on the apron at the viewer's feet, which only tall screens show.
+const FOREGROUND := {"grass_clump": 26, "rosette": 8}
 const AREA := Rect2(-18.0, -14.0, 36.0, 24.0)
 
 var layers := {}
 ## For each shape, the cover value at which each clump appears, sorted from first to last.
 var thresholds := {}
+var places := {}
+## A clump rises over this much of the cover value.
+const RISE := 0.05
 
 
 func plant(terrain: Node) -> void:
@@ -38,6 +43,13 @@ func plant(terrain: Node) -> void:
 			var place := Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * size),
 				Vector3(spot.x, terrain.height_at(spot.x, spot.y) - 0.03, spot.y))
 			placed.append([rng.randf() * 0.9 + 0.1 * (drifts.get_noise_2d(spot.x, spot.y) + 1.0) * 0.5, place])
+		var feet := RandomNumberGenerator.new()
+		feet.seed = 31
+		for i in FOREGROUND[shape]:
+			var spot := Vector2(feet.randf_range(-11.0, 11.0), feet.randf_range(10.2, 18.0))
+			var place := Transform3D(Basis(Vector3.UP, feet.randf() * TAU).scaled(Vector3.ONE * feet.randf_range(0.7, 1.2)),
+				Vector3(spot.x, terrain.height_at(spot.x, spot.y) - 0.03, spot.y))
+			placed.append([feet.randf() * 0.95, place])
 		placed.sort_custom(func(a, b): return a[0] < b[0])
 		var instance := MultiMeshInstance3D.new()
 		instance.name = shape
@@ -46,9 +58,11 @@ func plant(terrain: Node) -> void:
 		instance.multimesh.mesh = PlantKit.mesh(shape)
 		instance.multimesh.instance_count = placed.size()
 		thresholds[shape] = []
+		places[shape] = []
 		for i in placed.size():
 			instance.multimesh.set_instance_transform(i, placed[i][1])
 			thresholds[shape].append(placed[i][0])
+			places[shape].append(placed[i][1])
 		instance.material_override = PlantKit.material("grass" if shape == "grass_clump" else shape)
 		instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(instance)
@@ -70,8 +84,16 @@ func liking(terrain: Node, spot: Vector2, drifts: FastNoiseLite) -> float:
 	return clampf((0.25 + 0.6 * drift + 0.3 * near_water) * open, 0.0, 1.0)
 
 
-## Shows the clumps whose cover value is below `cover`.
-func show_cover(cover: float) -> void:
+## Shows the clumps whose cover value is below `cover`. While the meadow is `spreading`, the newest
+## ones are still on their way up.
+func show_cover(cover: float, spreading := false) -> void:
 	for shape in layers:
-		var shown: int = thresholds[shape].bsearch(cover)
-		layers[shape].multimesh.visible_instance_count = shown
+		var field: MultiMesh = layers[shape].multimesh
+		var due: Array = thresholds[shape]
+		var shown := due.bsearch(cover)
+		var first := due.bsearch(maxf(0.0, cover - RISE * 1.6))
+		for i in range(first, shown):
+			var place: Transform3D = places[shape][i]
+			var grown := smoothstep(0.0, RISE, cover - float(due[i])) if spreading else 1.0
+			field.set_instance_transform(i, place.scaled_local(Vector3(lerpf(0.4, 1.0, grown), maxf(grown, 0.02), lerpf(0.4, 1.0, grown))))
+		field.visible_instance_count = shown

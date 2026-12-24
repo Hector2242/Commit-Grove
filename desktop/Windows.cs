@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -44,6 +45,7 @@ namespace CommitGrove
         [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr window, uint direction);
         [DllImport("user32.dll", SetLastError = true)] static extern IntPtr SendMessageTimeout(IntPtr h, uint msg, IntPtr w, IntPtr l, uint flags, uint ms, out IntPtr result);
         [DllImport("shell32.dll")] static extern int SHQueryUserNotificationState(out int state);
+        [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr window, int attribute, out int value, int size);
 
         internal static string Class(IntPtr h)
         {
@@ -77,12 +79,50 @@ namespace CommitGrove
             if (SHQueryUserNotificationState(out state) == 0 && state == 3) return true;
             IntPtr app = GetForegroundWindow();
             if (app == None || app == wallpaper || !IsWindowVisible(app) || IsIconic(app)) return false;
-            switch (Class(app))
+            return !Shell(app) && ClientCoversDisplay(app, screens);
+        }
+
+        static bool Shell(IntPtr h)
+        {
+            switch (Class(h))
             {
                 case "Progman": case "WorkerW": case "Shell_TrayWnd":
-                case "Shell_SecondaryTrayWnd": case "SHELLDLL_DefView": return false;
+                case "Shell_SecondaryTrayWnd": case "SHELLDLL_DefView": return true;
             }
-            return ClientCoversDisplay(app, screens);
+            return false;
+        }
+
+        // True when maximized windows leave nothing of the wallpaper but the strip under the
+        // taskbar. Nobody can see it then, so there is no reason to draw it.
+        internal static bool OutOfSight(IntPtr wallpaper, Rectangle area, Screen[] screens)
+        {
+            var open = new List<Rectangle>();
+            foreach (Screen screen in screens)
+                if (screen.Bounds.IntersectsWith(area)) open.Add(screen.WorkingArea);
+            if (open.Count == 0) return false;
+            EnumWindows(delegate(IntPtr h, IntPtr data)
+            {
+                if (h == wallpaper || !IsWindowVisible(h) || IsIconic(h) || Hollow(h) || Shell(h)) return true;
+                Bury(open, Area(h));
+                return open.Count > 0;
+            }, None);
+            return open.Count == 0;
+        }
+
+        // Takes away every working area this window lies over.
+        internal static void Bury(List<Rectangle> open, Rectangle window)
+        {
+            for (int i = open.Count - 1; i >= 0; i--)
+                if (Covers(window, open[i])) open.RemoveAt(i);
+        }
+
+        // Overlays that let the desktop show through, and windows on another virtual desktop.
+        static bool Hollow(IntPtr h)
+        {
+            if ((GetWindowLong(h, Extended) & (Layered | Transparent)) != 0) return true;
+            int cloaked;
+            try { return DwmGetWindowAttribute(h, 14, out cloaked, 4) == 0 && cloaked != 0; }
+            catch (DllNotFoundException) { return false; }
         }
 
         internal static bool ClientCoversDisplay(IntPtr app, Screen[] screens)

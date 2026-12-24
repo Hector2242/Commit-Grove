@@ -4,6 +4,9 @@ shader_type sky;
 // A tall display exposes the sky above the small opening seen in landscape.
 uniform float drift = 0.;
 uniform float overcast = 0.;
+uniform float gloom = 0.;
+// Distant lightning behind the cloud, 0 to 1.
+uniform float flash = 0.;
 uniform float aurora = 0.;
 uniform float veil_time = 0.;
 
@@ -60,6 +63,51 @@ float stars(vec2 p) {
 		max(core, flare * step(0.969, id));
 }
 
+float billow(vec2 p) {
+	return 1.0 - abs(value_noise(p) * 2.0 - 1.0);
+}
+
+// Heaped clouds, each one a thing of its own: broad or small, high or low, with round towers on a
+// level base that frays into the air below it. Returns how solid it is and how much light falls on it.
+// `apart` is how far apart they float, in heights, and `share` how many of the places are taken.
+vec2 cumulus(vec2 p, float base, float size, float seed, float move, float apart, float share) {
+	float x = p.x / size + seed + move / size;
+	float place = x / apart;
+	vec2 seen = vec2(0.0);
+	for (int k = -1; k <= 1; k++) {
+		float id = floor(place) + float(k);
+		vec4 own = vec4(hash(vec2(id, seed)), hash(vec2(id, seed + 3.1)), hash(vec2(id, seed + 7.7)), hash(vec2(id, seed + 11.3)));
+		if (own.x > share) continue;
+		// Small ones between big ones, and none at the height of its neighbor, or they line up in rows.
+		float bulk = 0.55 + 0.75 * own.y * own.y;
+		float wide = 1.05 * bulk / apart;
+		float u = (place - id - 0.5 - 0.40 * (own.z - 0.5)) / wide;
+		float h = ((p.y - base) / (size * 0.40) - 2.2 * (own.w - 0.35)) / bulk;
+		if (abs(u) > 1.15 || h < -0.5 || h > 1.9) continue;
+		// A few towers of uneven height under one round outline.
+		float dome = sqrt(max(0.0, 1.0 - u * u));
+		float top = dome * (0.24 + 0.98 * value_noise(vec2(x * 1.9, seed + 3.0 + id)) * (0.50 + 0.75 * own.y));
+		vec2 q = vec2(x * 3.4, h * 1.9 - move * 1.4);
+		float puff = 0.52 * billow(q) + 0.30 * billow(q * 2.1 + 4.0) + 0.18 * billow(q * 4.4 + 9.0);
+		float body = min(top - h + (puff - 0.55) * 0.60, 2.7 * h + 0.30 * dome + (puff - 0.52) * 0.50);
+		// The side toward the light, and every round top, is bright. The folds and the base stay cool.
+		float above = 0.52 * billow(q + vec2(0.10, 0.42)) + 0.30 * billow(q * 2.1 + vec2(4.2, 4.6)) + 0.18 * billow(q * 4.4 + 9.0);
+		float light = 0.60 + 1.15 * (puff - above) + 0.72 * (h - 0.42 * top);
+		light = (floor(light * 6.0) + smoothstep(0.15, 0.85, fract(light * 6.0))) / 6.0;
+		// Thin at the rim, where the sky shows through it.
+		float solid = smoothstep(-0.04, 0.15, body + 0.11 * (value_noise(p * vec2(150.0, 210.0) + own.z * 9.0) - 0.5));
+		seen.y = mix(seen.y, clamp(light, 0.0, 1.0), solid);
+		seen.x = max(seen.x, solid);
+	}
+	return seen;
+}
+
+float ceiling_cloud(vec2 q) {
+	vec2 torn = q + vec2(0.034, 0.022) * (vec2(value_noise(q*vec2(10.0,24.0)+vec2(5.0,drift*6.0)), value_noise(q*vec2(8.0,20.0)+vec2(31.0,drift*5.0))) - 0.5);
+	return 0.56*value_noise(torn*vec2(5.4,14.0)+vec2(3.1,drift*9.0)) + 0.27*value_noise(torn*vec2(14.0,33.0)+17.0) + 0.17*value_noise(torn*vec2(37.0,82.0)+vec2(0.0,drift*14.0));
+}
+
+
 void sky() {
 	vec2 ray = EYEDIR.xy / max(0.01, -EYEDIR.z);
 	vec2 p = floor(ray * 1080.0) / 1080.0;
@@ -103,17 +151,28 @@ void sky() {
 		vec3 moon = vec3(0.94,0.98,1.0) - vec3(0.12,0.073,0.02)*maria;
 		paint = mix(paint,mix(moon,vec3(1.0,0.966,0.774),sun),orbit.w);
 	}
-	// Broken, horizontal streaks of cloud with a separate undershine.
+	// Two banks of fair-weather cloud, one low and far and one high and near, and a thin veil above.
+	// They are gone behind the ceiling when that closes.
+	float tall = mix(1.0, 3.4, high);
+	float fair = 1.0 - smoothstep(0.12, 0.62, overcast);
+	vec3 lit = mix(vec3(0.27,0.39,0.60),vec3(1.0,0.995,0.965),day);
+	vec3 shaded = mix(vec3(0.085,0.145,0.29),vec3(0.565,0.735,0.885),day);
+	lit = mix(lit,vec3(1.0,0.800,0.620),warm);
+	shaded = mix(shaded,vec3(0.660,0.360,0.500),warm);
+	float drifted = drift + veil_time * 0.0;
+	float wisp = value_noise(vec2(p.x*7.0+drifted*0.6, p.y*64.0/tall)) * 0.6 + value_noise(vec2(p.x*19.0+drifted*0.9, p.y*150.0/tall)) * 0.4;
+	paint = mix(paint,lit,0.34*smoothstep(0.52,0.80,wisp)*smoothstep(0.35,0.9,y));
+	if (fair > 0.0) {
+		vec2 far_bank = cumulus(p, 0.0010*tall, 0.034*tall, 3.7, drifted*0.55, 3.4, 0.68);
+		paint = mix(paint,mix(mix(shaded,low,0.42),mix(lit,low,0.22),far_bank.y),far_bank.x*0.88*fair*smoothstep(0.5,1.3,disc));
+		vec2 mid_bank = cumulus(p, 0.0120*tall, 0.066*tall, 27.9, drifted*0.8, 3.1, 0.70);
+		paint = mix(paint,mix(mix(shaded,low,0.16),mix(lit,low,0.08),mid_bank.y),mid_bank.x*0.93*fair*smoothstep(0.6,1.5,disc));
+		vec2 near_bank = cumulus(p, 0.0230*tall, 0.128*tall, 14.6, drifted*1.25, 2.9, 0.78);
+		paint = mix(paint,mix(shaded,lit,near_bank.y),near_bank.x*0.95*fair*smoothstep(0.7,1.6,disc));
+	}
 	vec2 q = vec2(p.x+drift, floor(p.y * 550.0)/550.0);
 	float cloud = 0.68*value_noise(q*vec2(9.0,82.0)+vec2(8.8,2.5))
 		+ 0.32*value_noise(q*vec2(37.,163.));
-	if (cloud > 0.59 && y > 0.12) {
-		vec3 edge = mix(vec3(0.21,0.33,0.53),vec3(0.956,0.99,1.0),day);
-		vec3 body = mix(vec3(0.095,0.16,0.323),vec3(0.698,0.87,0.958),day);
-		edge = mix(edge,vec3(1.0,0.762,0.525),warm);
-		body = mix(body,vec3(0.807,0.38,0.485),warm);
-		paint = mix(paint,cloud < 0.637 ? edge : body, mix(0.33,0.74,day)*smoothstep(0.9,1.78,disc));
-	}
 
 	float x = p.x;
 	float height = (p.y+0.079)/mix(0.21,1.06,high);
@@ -144,5 +203,21 @@ void sky() {
 			paint = mix(pine, low, 0.24*smoothstep(0.0,0.096,near-height));
 		}
 	}
-	COLOR = mix(paint,vec3(0.195,0.253,0.33)*(0.11+day*0.8)*(0.45+0.73*cloud),overcast);
+	// Overcast is a low, torn ceiling with a paler gap along the horizon.
+	// Heavy masses with ragged bellies that hang into each other, lit a little along their upper rims.
+	float shelf = 0.0;
+	float layer = 0.0;
+	vec3 gray = vec3(0.0);
+	if (overcast > 0.0) {
+		shelf = ceiling_cloud(q);
+		float rim = clamp((shelf - ceiling_cloud(q + vec2(0.004, 0.0075))) * 6.0, -1.0, 1.0);
+		layer = floor((0.86*shelf + 0.14*cloud + 0.10*rim)*11.0 + 0.5 + 0.7*(hash(floor(p*540.0)) - 0.5))/11.0;
+		gray = mix(vec3(0.052,0.078,0.125),vec3(0.40,0.455,0.515),day)*(0.46+1.02*layer);
+	}
+	gray = mix(gray,mix(vec3(0.10,0.145,0.21),vec3(0.60,0.655,0.70),day)*(1.0-0.24*gloom),0.62*(1.0-smoothstep(0.02,0.42,y)));
+	gray = mix(gray,gray*vec3(1.14,0.88,0.80),warm*0.6);
+	float lit_cell = exp(-26.0*pow(p.x-0.16,2.0))*(0.35+0.9*layer);
+	gray += flash*vec3(0.42,0.49,0.62)*lit_cell;
+	float ground_mix = height < max(crest,ridge + 0.07) ? 0.80 : 1.0;
+	COLOR = mix(paint,gray,overcast*ground_mix);
 }

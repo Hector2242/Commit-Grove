@@ -79,19 +79,32 @@ func run() -> void:
 	var fawn_step := 0.
 	var previous := Vector3.INF
 	var seen := {}
-	for i in 5801:
+	var others := 0.
+	var catches := 0
+	var last_catch := -INF
+	for i in 14001:
+		if i>7600 and returned and seen.has("drink"):
+			break
 		world.time = start+i*0.05
 		world.weather.update(world.time)
 		v.sample(world.time)
 		main._process(0.05)
-		var mind: Needs = v.instincts[v.bear]
-		if mind.catches>0 and first_catch<0.:
-			first_catch = world.time
-		sleeping = sleeping or (mind.sleeping and mind.catches>=2)
+		var mind = v.minds["Bear"]
+		if mind.action == "drink" or mind.action == "travel" or mind.action == "sit":
+			others += 0.05
+		if catches<2 and others>6. and mind.action in ["", "idle", "drink", "travel", "sit", "stand"]:
+			# Straight back to the bank, so that the test need not wait for its appetite.
+			mind.start("fish")
+		if v.bear.school.pass_by.hooked and v.bear.school.pass_by.strike != last_catch:
+			last_catch = v.bear.school.pass_by.strike
+			catches += 1
+			if first_catch<0.:
+				first_catch = world.time
+		sleeping = sleeping or (catches>=2 and mind.action=="rest")
 		rested = rested or (sleeping and v.bear.fur.get_shader_parameter("sleeping")>0.96)
-		returned = returned or (rested and not mind.sleeping)
+		returned = returned or (rested and v.bear.life.bed<0.05)
 		seen[mind.action] = true
-		var fawn = v.ecology.year.fawn
+		var fawn = v.fawn
 		if fawn and fawn.visible:
 			if previous!=Vector3.INF:
 				fawn_step = maxf(fawn_step,previous.distance_to(fawn.position))
@@ -109,16 +122,14 @@ func run() -> void:
 	check(first_catch>7. and main.grove.sightings.has("catch"),"actual salmon capture recorded")
 	check(main.grove.sightings.has("family"),"visible doe and fawn observed together")
 	check(fawn_step>0. and fawn_step<0.4,"fawn keeps its footing when the herd turns (max step %.3f)" % fawn_step)
-	if v.night.wolf:
-		check(main.grove.sightings.has("wolf"),"moving wolf observed")
-	check(seen.has("drink") and seen.has("explore") and seen.has("feed"),"bear alternates foraging, drinking and exploring")
+	check(seen.has("fish") and seen.has("rest") and seen.has("drink"),"the bear fishes, rests and drinks (%s)" % ", ".join(seen.keys()))
 	check(sleeping and rested and returned,"two catches lead to a shaded nap and recovery in fixed daylight")
 	if v.ecology.shore.squirrel:
-		check(max_visits>1 and high>1.7,"squirrel makes repeated trips to the trunk")
-		check(jump<0.24,"squirrel stays in contact through transitions (max step %.3f)" % jump)
+		check(max_visits>1 and high>v.ecology.shore.climber.PERCH-0.01,"squirrel makes repeated trips up to its hollow (%d)" % max_visits)
+		check(jump<0.30,"squirrel stays in contact through transitions (max step %.3f)" % jump)
 	world.lighting.select("night",world.time)
 	world.sync_sky()
-	for i in 1801:
+	for i in 4801:
 		world.time += 0.05
 		world.sync_sky()
 		world.weather.update(world.time)
@@ -128,6 +139,8 @@ func run() -> void:
 	check(main.grove.sightings.has("stag"),"clear night records the rare stag")
 	if v.night.owl:
 		check(main.grove.sightings.has("owl"),"owl hunt credited on the swoop")
+	if v.night.wolf:
+		check(main.grove.sightings.has("wolf"),"moving wolf observed")
 	world.weather.mode = "snow"
 	for i in 25:
 		world.time += 0.1

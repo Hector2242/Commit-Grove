@@ -36,7 +36,7 @@ static func observe(world, wildlife) -> Array[String]:
 		found.append("wolf")
 	var year = wildlife.ecology.year if wildlife.ecology else null
 	if year:
-		if visible(year.fawn,camera) and visible(wildlife.doe,camera) and year.fawn.position.distance_to(wildlife.doe.position)<2.9:
+		if visible(wildlife.fawn,camera) and visible(wildlife.doe,camera) and wildlife.fawn.position.distance_to(wildlife.doe.position)<2.9:
 			found.append("family")
 		if year.aurora>0.64 and visible(year.stag,camera):
 			found.append("stag")

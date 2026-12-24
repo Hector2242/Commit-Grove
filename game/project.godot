@@ -31,6 +31,10 @@ grove_orbit={
 "value": Vector4(0, 1, 1, 1)
 }
 
+grove_weather={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
 bank_gust={
 "type": "vec3",
 "value": Vector3(0, 0, -10)
@@ -54,4 +58,8 @@ wind_direction={
 wind_strength={
 "type": "float",
 "value": 1.0
+}
+cloud_travel={
+"type": "vec2",
+"value": Vector2(0, 0)
 }

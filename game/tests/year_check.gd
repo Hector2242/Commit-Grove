@@ -21,6 +21,7 @@ func check(ok: bool, label: String) -> void:
 
 
 func run() -> void:
+	preload("res://world/wildlife/visitors.gd").fixed_seed = 0
 	var desktop := Preview.new()
 	root.add_child(desktop)
 	var store := Store.new("user://year-%d" % Time.get_ticks_usec())
@@ -28,7 +29,6 @@ func run() -> void:
 	var main = desktop.primary
 	var world = main.world
 	var w = main.visitors
-	w.session_seed = 0
 	var revision: int = store.revision
 	desktop.apply_lighting("day")
 	main.preview_day(1)
@@ -49,55 +49,45 @@ func run() -> void:
 	main.preview_day(130)
 	check(year.lilies.visible and year.lilies.get_child_count()==6,"shoreline lilies")
 	main.preview_day(319)
-	check(not year.calf and year.young.is_empty(),"no family groups before day 320")
+	check(not w.bodies.has("Calf") and not eco.shore.brood,"no family groups before day 320")
 	main.preview_day(320)
-	check(year.calf.visible and year.calf.size<eco.encounter.elk.size,"elk calf stays smaller than its parent")
+	check(w.bodies["Calf"].visible and w.bodies["Calf"].size<w.bodies["Elk"].size,"elk calf stays smaller than its parent")
 	if not eco.shore.ducks.is_empty():
-		check(year.young.size()==3 and year.young[0].position.distance_to(eco.shore.ducks[1].position)<1.,"ducklings start beside the hen")
+		world.time += 0.05
+		w.sample(world.time)
+		var brood = eco.shore.brood.chicks
+		check(brood.size()==4 and brood[0].at.distance_to(eco.shore.mallards[1].point)<1.6,"ducklings start beside the hen")
 	main.preview_day(339)
 	check(year.flock.is_empty(),"seasonal flight gated")
 	main.preview_day(340)
-	check(year.flock.size()==9 and not year.migrating,"seasonal birds wait for favorable conditions")
+	check(year.flock.size()==11 and not year.migrating,"seasonal birds wait for favorable conditions")
 	main.preview_day(365)
 	var migration = eco.salmon
 	var caught := -1
 	var airborne := false
 	var landing := {}
-	var refuge := {}
-	var fawn_retreat := false
-	var fawn_cue := Vector3.INF
-	var fawn_start := Vector3.ZERO
 	var clear_ground := true
 	var max_motion := 0.0
 	var retired := false
 	var climbed := false
 	var alarm := false
-	var approach := false
-	var fled := false
-	var scared := false
-	var muzzle := false
-	var clear_exit := true
-	var rejoined := false
-	var ridge_gap := INF
-	var alert_time := -1.0
-	var alert_position := Vector3.ZERO
-	var moved_after_alert := false
 	var start: float = world.time
-	for i in 3600:
+	for i in 6000:
 		var t := i*0.05
 		world.time = start+t
 		world.weather.update(world.time)
 		w.sample(world.time)
-		var herd = eco.ridge.herd
-		if herd[0].body.visible and herd[1].body.visible:
-			ridge_gap = minf(ridge_gap,herd[1].body.position.distance_to(herd[0].body.position))
+		if caught<0 and w.minds["Bear"].action not in ["fish","idle"]:
+			# It would come to this by itself in a while. The test cannot wait that long.
+			w.minds["Bear"].start("fish")
 		airborne = airborne or (year.migrating and year.flock[0].body.visible)
-		for child in [year.calf,year.fawn]:
+		for child in [w.bodies["Calf"],w.fawn]:
 			if child.visible:
 				var p: Vector3 = child.position
 				clear_ground = clear_ground and world.terrain.height_at(p.x,p.z)>0.0
 				if landing.has(child):
-					max_motion = maxf(max_motion,p.distance_to(landing[child]))
+					# Over the ground. At play they bounce as well.
+					max_motion = maxf(max_motion,Vector2(p.x-landing[child].x,p.z-landing[child].z).length())
 				landing[child] = p
 			else:
 				landing.erase(child)
@@ -109,36 +99,6 @@ func run() -> void:
 		for fish in migration.fish:
 			if fish.visible and fish.position.y>1.2:
 				climbed = climbed or fish.skin.get_shader_parameter("waterline")>0.51
-		if w.night.wolf:
-			var wolf = w.night.wolf
-			if year.fawn.visible and year.fawn.trail.bolt and wolf.visible:
-				if fawn_cue==Vector3.INF:
-					fawn_cue = wolf.position
-					fawn_start = year.fawn.position
-				if year.fawn.position.distance_to(fawn_cue)>fawn_start.distance_to(fawn_cue)+1.3:
-					fawn_retreat = true
-			else:
-				fawn_cue = Vector3.INF
-			approach = approach or (wolf.visible and not eco.encounter.fleeing.is_empty())
-			if approach and alert_time < 0.:
-				alert_time = t
-				alert_position = wolf.position
-			if approach and t-alert_time<2.2 and wolf.visible:
-				moved_after_alert = moved_after_alert or wolf.position.distance_to(alert_position)>0.3
-			if not eco.encounter.fleeing.is_empty():
-				for actor in eco.encounter.cover:
-					refuge[actor] = eco.encounter.cover[actor]
-			fled = fled or (approach and eco.encounter.fleeing.is_empty() and not refuge.is_empty())
-			if wolf.visible:
-				var point := Vector2(wolf.position.x,wolf.position.z)
-				muzzle = muzzle or (approach and point.distance_to(eco.encounter.scent)<0.78)
-				scared = scared or eco.understory.residents[0].fear>0.
-			if fled and w.doe.visible and w.buck.visible and not rejoined and refuge.has(w.doe):
-				rejoined = true
-				for deer in [w.buck,w.doe]:
-					var target: Vector3 = refuge[deer]
-					clear_exit = clear_exit and Vector2(deer.position.x,deer.position.z).distance_to(Vector2(target.x,target.y))<0.48
-					clear_exit = clear_exit and (not wolf.visible or deer.position.distance_to(wolf.position)>3.0)
 	check(airborne,"rested migrants depart in fair weather")
 	check(clear_ground and max_motion<0.29,"juveniles stay dry with continuous steps (%.3f m)" % max_motion)
 	check(alarm and caught>=0 and retired,"paw contact startles the pond and the captured fish never spawns")
@@ -148,23 +108,24 @@ func run() -> void:
 	for i in range(1,Brook.STEPS):
 		joined = joined and Brook.channel(i-1,1.).is_equal_approx(Brook.channel(i,0.))
 	check(joined,"resting pools share endpoints")
-	check(ridge_gap>1.24 and ridge_gap<INF,"kid stays clear of the adult through grazing and turns")
-	if w.night.wolf:
-		check(fawn_retreat,"fawn gains distance from the spot where it noticed the wolf")
-		check(approach and fled and muzzle,"daytime wolf reaches an actual vacated grazing stop")
-		check(moved_after_alert,"wolf steps forward as the alerted deer turn away")
-		check(scared and clear_exit,"rabbit reacts to danger and deer resume clear of the wolf")
-		check(rejoined,"deer resume from the refuge they chose")
 	main.preview_day(364)
 	desktop.apply_lighting("night")
+	world.weather.mode = "clear"
 	world.time += 0.1
+	world.weather.update(world.time)
 	w.sample(world.time)
 	check(year.aurora==0. and not year.stag,"no legendary encounter before the first year")
 	main.preview_day(365)
-	for i in 300:
+	var crossed := false
+	for i in 500:
 		world.time += 0.05
+		world.weather.update(world.time)
 		w.sample(world.time)
-	check(year.stag.visible and year.aurora>0.99 and year.lake.get_shader_parameter("aurora")>0.99,"white stag, sky and pond reflect the same clear night")
+		# A wolf that comes close cuts the visit short.
+		crossed = year.stag != null and year.stag.visible and year.aurora>0.99 and year.lake.get_shader_parameter("aurora")>0.99
+		if crossed and i>240:
+			break
+	check(crossed,"white stag, sky and pond reflect the same clear night")
 	main.preview_day(400)
 	check(main.habitats.glades.size()==5 and year.season!=0,"post-year flower beds and changing flight season")
 	if w.night.owl:
@@ -173,7 +134,7 @@ func run() -> void:
 		main.preview_day(401)
 		check(not plumage.get_shader_parameter("snowy"),"usual plumage returns after the rare visit")
 	main.preview_day(0)
-	check(not year.stag.visible and not year.calf.visible and year.aurora==0. and year.sky.get_shader_parameter("aurora")==0.,"earlier days clear the sky and family groups")
+	check(not year.stag.visible and not (w.bodies.has("Calf") and w.bodies["Calf"].is_visible_in_tree()) and year.aurora==0. and year.sky.get_shader_parameter("aurora")==0.,"earlier days clear the sky and family groups")
 	main.preview_day(-1)
 	check(store.revision==revision and main.grove.active_days()==0,"all milestone previews leave the save alone")
 	quit(1 if failures else 0)

@@ -2,23 +2,22 @@ extends Node3D
 ## The late-year residents borrow the same locomotion and contact solvers
 ## as their parents. All clock and encounter state belongs to this view.
 const Walker := preload("res://world/wildlife/walker.gd")
-const Offspring := preload("res://world/ecology/offspring.gd")
-const Needs := preload("res://world/wildlife/needs.gd")
-const Lake := preload("res://world/ecology/lake_swim.gd")
+const Creature := preload("res://world/wildlife/creature.gd")
 var rng := RandomNumberGenerator.new()
 var readiness := 0.84
 var drift := 0.
 var heading_x := 1.
 var migrating := false
-var brood: Array[Dictionary] = []
 var visit := 0.
 var patience := 0.
 var return_after := 0.
-var calf: Walker
-var fawn: Walker
-var young: Array[MeshInstance3D] = []
 var flock: Array[Dictionary] = []
+## Eleven geese share five shapes: a body, two arms and two hands. Each shape is one draw for all of them.
+var skein: Array[MultiMeshInstance3D] = []
 var stag: Walker
+var spirit: Creature
+var next_step := 0.
+var stag_glow: MeshInstance3D
 var sky: ShaderMaterial
 var lake: ShaderMaterial
 var aurora := 0.0
@@ -46,42 +45,52 @@ func configure(eco, day: int) -> void:
 		set_aurora(0.,0.)
 		if stag:
 			stag.hide()
-	if calf:
-		calf.hide()
-	if fawn:
-		fawn.hide()
 	for bird in flock:
 		bird.body.hide()
-	for duckling in young:
-		duckling.hide()
 	season = maxi(0,day-340)/30%4
-	if day>=320 and young.is_empty() and eco.shore.ducks.size()==2:
-		for i in 3:
-			var baby := MeshInstance3D.new()
-			baby.mesh = eco.shore.ducks[1].mesh
-			baby.material_override = eco.shore.paint(4)
-			baby.scale = Vector3.ONE*(0.76-0.035*i)
-			baby.hide()
-			add_child(baby)
-			young.append(baby)
-			brood.append({flank=0.32 if i%2 else -0.35,probe=0.,next=0.,velocity=Vector2.ZERO,goal=Vector2.ZERO})
 	if day>=340 and flock.is_empty():
-		for i in 9:
-			var bird: Dictionary = eco.ridge.raptor(false)
+		for i in 11:
+			var bird: Dictionary = eco.ridge.goose()
 			bird.body.hide()
 			bird.effort = true
-			bird.body.hide()
+			bird.parts = bird.body.find_children("*","MeshInstance3D",true,false)
 			flock.append(bird)
+		share_shapes()
+	show_skein(0)
+
+
+func share_shapes() -> void:
+	for k in flock[0].parts.size():
+		var all := MultiMeshInstance3D.new()
+		all.multimesh = MultiMesh.new()
+		all.multimesh.transform_format = MultiMesh.TRANSFORM_3D
+		all.multimesh.mesh = flock[0].parts[k].mesh
+		all.multimesh.instance_count = flock.size()
+		all.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		all.layers = preload("res://world/water/mirror.gd").HIDDEN
+		all.custom_aabb = AABB(Vector3(-60.,0.,-70.),Vector3(120.,40.,70.))
+		add_child(all)
+		skein.append(all)
+		for bird in flock:
+			bird.parts[k].mesh = null
+
+
+## Draws the first `count` geese where their bodies are now.
+func show_skein(count: int) -> void:
+	for k in skein.size():
+		skein[k].visible = count>0
+		skein[k].multimesh.visible_instance_count = count
+		for i in count:
+			skein[k].multimesh.set_instance_transform(i,flock[i].parts[k].global_transform)
+
+
+## Shows one goose to the renderer before the first skein comes, so that its shaders are ready.
+func rehearse(on: bool) -> void:
+	if not skein.is_empty() and not migrating:
+		show_skein(1 if on else 0)
 
 
 func sample(eco, t: float, dt: float, light: float) -> void:
-	if eco.day<320:
-		return
-	if eco.encounter.elk:
-		calf = child(eco,eco.encounter.elk,eco.visitors.bear,calf,0.325,dt)
-	fawn = child(eco,eco.visitors.doe,eco.visitors.buck,fawn,0.272,dt)
-	if not young.is_empty():
-		paddle(eco,t,dt)
 	if eco.day>=340:
 		fly(eco,t,dt,light)
 	if eco.day>=365:
@@ -107,95 +116,13 @@ func make_lilies() -> void:
 		lilies.add_child(pad)
 
 
-func child(eco, parent: Walker, other: Walker, infant: Walker, size: float, dt: float) -> Walker:
-	if not parent.visible:
-		if infant:
-			infant.hide()
-			infant.trail.active = false
-		return infant
-	if not infant:
-		infant = Walker.new()
-		add_child(infant)
-		var seed_value: int = eco.visitors.session_seed ^ (13 if size<0.3 else 442)
-		infant.setup(eco.world.terrain,"Doe",size,null,seed_value)
-		infant.trail = Offspring.new(eco.world.terrain,"Doe",null,seed_value)
-		for mat in infant.layers:
-			if mat.shader==Walker.Coat:
-				mat.set_shader_parameter("calf",true)
-	var track := infant.trail as Offspring
-	var wolf = eco.visitors.night.wolf if eco.visitors.night and eco.visitors.night.hunting else null
-	track.observe(parent,other,wolf,eco.storm,parent==eco.visitors.doe and not eco.encounter.fleeing.is_empty(),dt)
-	var pose := track.route(track.elapsed)
-	var focus := track.hazard if track.alarm and track.hazard!=Vector2.INF else track.parent_at
-	var delta := focus-Vector2(pose.x,pose.y)
-	var look := clampf(angle_difference(pose.z,atan2(delta.x,delta.y)),-0.89,0.89)
-	infant.emerge(parent.visibility_amount)
-	infant.pose(track.elapsed,look*0.76,maxf(track.attention,smoothstep(2.,3.6,delta.length())))
-	return infant
-
-
-func paddle(eco, t: float, dt: float) -> void:
-	var shore = eco.shore
-	var mother: MeshInstance3D = shore.ducks[1]
-	var front := mother.basis.z.normalized()
-	var right := mother.basis.x.normalized()
-	var stress: float = maxf(shore.frightened,eco.storm)
-	for i in young.size():
-		var baby := young[i]
-		var entering := not baby.visible
-		baby.visible = mother.visible
-		if not baby.visible:
-			continue
-		var state: Dictionary = brood[i]
-		if entering:
-			var launch := Vector2(mother.position.x,mother.position.z)
-			var flank: Vector3 = right*state.flank-front*(0.45+0.26*i)
-			var offset := Lake.heading(eco.world.terrain,launch,Vector2(flank.x,flank.z).normalized(),0.02,flank.length())
-			baby.position = mother.position+Vector3(offset.x,0.,offset.y)*flank.length()
-			baby.rotation.y = mother.rotation.y
-			state.velocity = Vector2.ZERO
-			state.next = t
-		if t>=state.next:
-			var spot := Vector2(baby.position.x,baby.position.z)
-			var heading := front
-			var gap := baby.position.distance_to(mother.position)
-			if gap<1.45 and stress<0.1 and rng.randf()<0.21:
-				state.probe = rng.randf_range(0.45,1.6)
-			var goal: Vector3 = mother.position-heading*(0.45+0.26*i)+right*state.flank
-			if state.probe>0. and stress<0.14 and gap<1.8:
-				goal += right*state.flank*1.05
-			var wish := Vector2(goal.x,goal.z)-spot
-			for other in young:
-				if other!=baby:
-					var diff := spot-Vector2(other.position.x,other.position.z)
-					wish += diff.normalized()*maxf(0.,0.52-diff.length())*2.65
-			var desired := Lake.heading(eco.world.terrain,spot,wish.normalized(),0.02,0.31)
-			state.goal = desired*minf(1.85+stress,wish.length()*2.5)
-			state.next = t+0.115+0.012*i
-		state.probe = maxf(0.,state.probe-dt)
-		var velocity: Vector2 = state.velocity.lerp(state.goal,1.-exp(-6.1*dt))
-		state.velocity = velocity
-		var next := Vector2(baby.position.x,baby.position.z)+velocity*dt
-		if Lake.water(eco.world.terrain,next,0.01):
-			baby.position.x = next.x
-			baby.position.z = next.y
-		else:
-			state.next = t
-		if velocity.length_squared()>0.01:
-			baby.rotation.y = lerp_angle(baby.rotation.y,atan2(velocity.x,velocity.y),1.-exp(-6.*dt))
-		baby.position.y = 0.045+0.012*sin(t*6.23+i)
-		baby.rotation.z = 0.07*sin(t*5.2+i)
-		baby.material_override.set_shader_parameter("turn",0.39*sin(2.91*t+i))
-		baby.material_override.set_shader_parameter("dip",smoothstep(0.,0.76,state.probe)*(1.-stress))
-
-
 func fly(eco, t: float, dt: float, light: float) -> void:
 	if not migrating:
 		heading_x = 1. if season<2 else -1.
 	var direction := heading_x
-	var count: int = [7,5,9,4][season]
+	var count: int = [9,7,11,8][season]
 	var threat: Vector3 = eco.ridge.air_threat()
-	var storm: bool = light<0.2 or eco.rain>0.46
+	var storm: bool = light<0.2 or eco.rain>0.46 or eco.world.weather.snow>0.25
 	if not migrating:
 		var safe := smoothstep(4.2,11.,threat.distance_to(Vector3(-32.*direction,14.,-33.)))
 		var support: float = light*safe*(1.-eco.rain)*clampf(1.-0.63*eco.wind,0.23,1.)
@@ -208,8 +135,8 @@ func fly(eco, t: float, dt: float, light: float) -> void:
 		for i in count:
 			var bird := flock[i]
 			var flank := (1. if i%2 else -1.)*ceilf(i*0.5)
-			bird.body.position = origin+Vector3(-absf(flank)*direction,0.08*flank,flank*1.44)
-			bird.body.scale = Vector3.ONE*0.365
+			bird.body.position = origin+Vector3(-absf(flank)*1.75*direction,0.24*flank,flank*1.5)
+			bird.body.scale = Vector3.ONE*0.56
 			bird.velocity = Vector3(direction*3.5,0.,0.)
 			bird.aim = bird.velocity
 			bird.next = t
@@ -227,8 +154,10 @@ func fly(eco, t: float, dt: float, light: float) -> void:
 		if t>=bird.next:
 			var ahead: Vector3 = p+bird.velocity*0.85
 			var ground: float = eco.world.terrain.height_at(ahead.x,ahead.z)
-			var lift := maxf(0.,ground+3.25-minf(p.y,ahead.y))
-			var cruise: float = 13.48+0.7*bird.energy+eco.wind*0.5
+			var lift := maxf(0.,ground+2.4-minf(p.y,ahead.y))
+			var place := (1. if i%2 else -1.)*ceilf(i*0.5)
+			# The far arm flies a little higher, so the V opens toward the viewer.
+			var cruise: float = 13.4+0.3*bird.energy+eco.wind*0.5+place*0.26
 			var wish := Vector3(direction*(5.6 if storm else 3.86),0.74*(cruise-p.y)+lift,drift)
 			wish.z += clampf(-42.-p.z,0.,2.)-clampf(p.z+25.,0.,2.)
 			var close := Vector3.ZERO
@@ -244,7 +173,10 @@ func fly(eco, t: float, dt: float, light: float) -> void:
 					mates += 1
 					close += delta*(0.11-0.51/maxf(0.35,d))
 			if mates:
-				wish += (matching/mates-wish)*0.34+close
+				wish += (matching/mates-wish)*0.34+close*0.8
+			# Hold a place on the arm of the skein, behind and beside the bird ahead.
+			var lead: Vector3 = flock[0].body.position
+			wish += (lead+Vector3(-absf(place)*1.75*direction,0.,place*1.5)-p).limit_length(1.4)*0.75
 			var alarm := 1.-smoothstep(1.2,7.2,p.distance_to(threat))
 			if alarm>0.:
 				wish += ((p-threat).normalized()+Vector3.UP)*alarm*2.9
@@ -255,18 +187,20 @@ func fly(eco, t: float, dt: float, light: float) -> void:
 		bird.velocity = v
 		body.position += v*dt
 		body.rotation = Vector3(0.,atan2(-v.z,v.x),clampf(v.y*0.38,-0.48,0.48))
-		var stroke := 14.4*t+i*1.69
+		var stroke := 8.6*t+i*1.69
 		var flap := smoothstep(0.11,0.69,bird.energy+eco.wind*0.37+maxf(v.y,0.))
 		bird.energy = clampf(bird.energy+dt*(-0.58 if bird.effort else 0.5),0.,1.)
 		if bird.energy<0.14 or bird.energy>0.90:
 			bird.effort = bird.energy>0.9
 		for j in 2:
-			bird.wings[j].rotation.x = (1.-2.*j)*(0.11+0.73*flap*sin(stroke))
-			bird.tips[j].rotation.x = (1.-2.*j)*(0.18+0.56*flap*sin(stroke-1.02))
+			bird.wings[j].rotation.x = (1.-2.*j)*(0.16+0.62*maxf(flap,0.45)*sin(stroke))
+			bird.tips[j].rotation.x = (1.-2.*j)*(0.10+0.52*maxf(flap,0.45)*sin(stroke-1.02))
+	show_skein(count)
 	if passed:
 		migrating = false
 		for bird in flock:
 			bird.body.hide()
+		show_skein(0)
 		readiness = 0.
 
 
@@ -274,13 +208,28 @@ func build_stag(eco) -> void:
 	stag = Walker.new()
 	add_child(stag)
 	eco.world.lanterns.crossing = stag
-	stag.setup(eco.world.terrain,"Buck",0.558,null,eco.visitors.session_seed)
+	spirit = Creature.new("Stag",0.558,eco.visitors.valley.land,eco.visitors.session_seed)
+	stag.setup(eco.world.terrain,spirit,eco.visitors.session_seed)
 	for mat in stag.layers:
 		if mat.shader == Walker.Coat:
 			mat.set_shader_parameter("ivory",true)
-	stag.trail.needs = Needs.new("Stag",eco.visitors.session_seed)
-	stag.trail.needs.home = Vector2(7.37,5.4)
-	stag.trail.needs.water = Vector2(0.41,5.65)
+	var pool := ShaderMaterial.new()
+	pool.shader = preload("res://world/ecology/stag_glow.gdshader")
+	pool.set_shader_parameter("heights",eco.world.terrain.height_texture)
+	pool.set_shader_parameter("area",eco.world.terrain.area_vector())
+	var sheet := PlaneMesh.new()
+	sheet.size = Vector2.ONE*6.4
+	sheet.subdivide_width = 14
+	sheet.subdivide_depth = 14
+	sheet.material = pool
+	stag_glow = MeshInstance3D.new()
+	stag_glow.name = "Glow"
+	stag_glow.mesh = sheet
+	stag_glow.extra_cull_margin = 2.0
+	stag_glow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	stag.add_child(stag_glow)
+	# It has not arrived yet. Until its first visit nothing stands in the pond.
+	stag.hide()
 
 
 func ancient(eco,t: float,dt: float,light: float) -> void:
@@ -298,44 +247,61 @@ func ancient(eco,t: float,dt: float,light: float) -> void:
 		visit = 0.
 		patience = rng.randf_range(37.,71.)
 		var origin := Vector2(6.14,7.38)
-		for attempt in 18:
-			var p := Vector2(rng.randf_range(5.3,9.72),rng.randf_range(4.1,8.61))
-			if stag.trail.passable(p,0.18) and stag.trail.room_to_turn(p):
+		for attempt in 30:
+			var p := Vector2(rng.randf_range(4.6,10.5),rng.randf_range(3.6,8.6))
+			if spirit.land.fits(p,0.6) and eco.visitors.valley.free_for(spirit,p,1.6):
 				origin = p
 				break
-		stag.trail.relocate(origin,rng.randf_range(-2.35,-1.13),0.)
+		spirit.place(origin,rng.randf_range(-2.35,-1.13))
+		next_step = 5.
 	var wolf = eco.visitors.night.wolf if eco.visitors.night else null
 	var near := 0.
-	var look := 0.
 	if wolf and wolf.visible:
-		var delta: Vector3 = wolf.position-stag.position
-		near = 1.-smoothstep(2.5,9.6,delta.length())
-		look = clampf(angle_difference(stag.rotation.y,atan2(delta.x,delta.z)),-1.,1.)*near
+		near = 1.-smoothstep(2.5,9.6,(wolf.position as Vector3).distance_to(stag.position))
 	if eco.still:
 		set_aurora(clear,0.)
-		stag.emerge(clear)
-		stag.pose(visit)
+		show_stag(clear)
+		stag.pose()
 		return
 	if t<return_after:
 		return
 	if clear<0.7 and visit<=0.:
 		return
 	visit += dt
-	patience -= dt*(1.+near*4.6+(1.-clear)*2.)
-	var glow := clear*smoothstep(0.,3.1,visit)*smoothstep(0.,3.9,patience)
+	# A wolf nearby shortens the visit. The leaving itself always takes its time.
+	patience -= dt*(1.+(near*4.6+(1.-clear)*2. if patience>5. else 0.))
+	var glow := clear*smoothstep(0.,5.4,visit)*smoothstep(0.,4.6,patience)
 	set_aurora(glow,visit)
-	stag.emerge(smoothstep(0.35,0.97,glow))
+	show_stag(smoothstep(0.35,0.97,glow))
 	if patience<=0.:
 		return_after = t+rng.randf_range(129.,310.)
 		clear_since = -1.
 		return
-	if stag.visible:
-		var leg := stag.trail.outing(visit)
-		var moving := visit<leg.finish()-leg.pause
-		var spot := Vector2(stag.position.x,stag.position.z)
-		stag.trail.needs.review(visit,spot,moving,not moving and not leg.alert,near,light,eco.rain,eco.snow)
-		stag.trail.prepare(visit)
-		stag.pose(visit,look,0.18+0.76*near)
+	if stag.visible and dt>0.:
+		wander(eco,dt,wolf,near)
+		stag.pose()
+
+
+## It walks through the sleeping herd without waking anyone, and stops to look at the water.
+func wander(eco,dt: float,wolf,near: float) -> void:
+	spirit.others = eco.visitors.valley.minds.filter(func(mind): return eco.visitors.valley.about(mind.life)).map(func(mind): return mind.life)
+	spirit.gaze = Vector2(wolf.position.x,wolf.position.z) if near>0. else Vector2(-3.,-4.)
+	spirit.interest = maxf(near,0.45 if spirit.speed<0.1 else 0.)
+	spirit.wants_alert = 0.18+0.76*near
+	if visit>=next_step and not spirit.travelling():
+		next_step = visit+rng.randf_range(7.,14.)
+		var middle: Vector2 = spirit.at.lerp(Vector2(2.,7.),0.35)
+		var goal: Vector2 = spirit.land.somewhere(middle,4.2,0.8,rng)
+		if goal.is_finite() and eco.visitors.valley.free_for(spirit,goal,1.2):
+			spirit.go(goal,0.66)
+	var steps := maxi(1,ceili(dt/0.05))
+	for i in steps:
+		spirit.advance(dt/steps)
+
+
+func show_stag(amount: float) -> void:
+	stag.emerge(amount)
+	stag_glow.mesh.material.set_shader_parameter("glow",amount)
 
 
 func set_aurora(amount: float, age: float) -> void:

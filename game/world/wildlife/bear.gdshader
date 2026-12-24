@@ -19,6 +19,13 @@ uniform float breath;
 uniform float look;
 uniform float bend_spine;
 uniform float hip_lag;
+// Sitting back on its haunches, standing tall on its hind legs, and what the forepaws and the
+// back do there.
+uniform float seat;
+uniform float tall;
+uniform float sway;
+uniform float rub;
+uniform float paws;
 uniform vec4 rear_left;
 uniform vec4 front_left;
 uniform vec4 rear_right;
@@ -132,12 +139,52 @@ void vertex() {
 	VERTEX.xz += vec2(0.25 * side, 0.19) * throat * swallow;
 	VERTEX.y -= jaw * smoothstep(3.2, 5.3, rest.z) * (1.0 - smoothstep(5.2, 6.1, rest.y)) * 0.32;
 	VERTEX.y -= jaw * neck * smoothstep(7.1, 8.2, rest.z) * (1.0 - smoothstep(5.64, 6.30, rest.y)) * 0.51;
-	// Fold the hocks under the rump and reach forward onto both wrists.
-	// The paws stay on the ground as the chest comes to rest.
-	float fold = sleeping*(1.0-smoothstep(2.7,4.5,rest.y));
-	VERTEX.z += fold*(0.94+1.08*front)*(1.0-smoothstep(0.45,3.35,rest.y));
-	VERTEX.x += side*fold*0.36;
-	VERTEX.y -= sleeping*(min(3.02,VERTEX.y*0.83)+0.22*chest);
+	if (sleeping > 0.0) {
+		// Down on its belly. The forearms lie out in front of the chest with the chin between them, and
+		// the hind feet come forward along the flanks. A heavy body spreads where it touches the ground.
+		float limb = (1.0 - smoothstep(2.6, 4.6, rest.y)) * smoothstep(1.0, 2.3, abs(rest.z)) * smoothstep(0.5, 1.2, abs(rest.x));
+		vec2 joint_at = front > 0.5 ? vec2(3.0, 3.7) : vec2(2.7, -3.3);
+		vec2 laid = joint_at + spin(-sleeping * (front > 0.5 ? 1.42 : 1.30)) * (VERTEX.yz - joint_at);
+		VERTEX.yz = mix(VERTEX.yz, laid, limb);
+		VERTEX.x += side * sleeping * limb * (front > 0.5 ? 0.28 : 1.05);
+		float low = 1.0 - smoothstep(3.6, 7.2, rest.y);
+		float belly = low * (1.0 - limb) * (1.0 - neck);
+		VERTEX.x *= 1.0 + 0.20 * sleeping * belly;
+		VERTEX.y -= sleeping * (2.62 + 0.22 * chest + 1.12 * belly);
+		VERTEX.y = mix(VERTEX.y, max(VERTEX.y, 0.10), sleeping);
+	}
+	float upright = max(seat, tall);
+	if (upright > 0.0) {
+		// The trunk swings up about the hips. The hind legs stay below them: folded forward on the
+		// ground when it sits, straight when it stands.
+		float hind = (1.0 - front) * (1.0 - smoothstep(2.6, 5.0, rest.y)) * smoothstep(-0.9, -2.0, rest.z);
+		float fore = front * (1.0 - smoothstep(3.0, 5.4, rest.y)) * smoothstep(1.2, 2.4, rest.z);
+		// Let the forelegs hang loose from the shoulders with the wrists bent.
+		vec2 shoulder = vec2(5.0, 3.6);
+		float dangle = upright * fore * (0.95 + 0.22 * paws * side + 0.12 * sway * side);
+		VERTEX.yz = shoulder + spin(dangle) * (VERTEX.yz - shoulder);
+		VERTEX.x += upright * fore * side * -0.34;
+		float lean = -(1.13 * seat * (1.0 - tall) + 1.34 * tall + 0.05 * rub);
+		vec2 hips = vec2(3.3, -3.1);
+		float follow = 1.0 - hind;
+		vec2 raised = hips + spin(lean) * (VERTEX.yz - hips);
+		// Bend through the loins instead of folding at one line.
+		float loins = smoothstep(-4.6, -0.4, rest.z);
+		vec2 half_way = hips + spin(lean * 0.62) * (VERTEX.yz - hips);
+		VERTEX.yz = mix(VERTEX.yz, mix(half_way, raised, loins), upright * follow);
+		NORMAL.yz = mix(NORMAL.yz, spin(lean) * NORMAL.yz, upright * follow);
+		// Up and down the bark on bent knees, with a wriggle that runs from the hips to the ears.
+		VERTEX.x += (sway * 0.60 * smoothstep(2.2, 9.0, VERTEX.y)) * upright;
+		VERTEX.y += (rub - 0.5) * 0.52 * upright * smoothstep(1.2, 5.6, VERTEX.y);
+		VERTEX.x += side * 0.26 * (1.0 - min(rub, 4.4) / 4.4) * step(0.001, rub) * hind * smoothstep(0.8, 2.4, rest.y) * upright;
+		// Rump down, soles forward.
+		float seated = seat * (1.0 - tall);
+		vec2 hock = vec2(2.4, -2.6);
+		VERTEX.yz = mix(VERTEX.yz, hock + spin(-1.18) * (VERTEX.yz - hock), seated * hind);
+		VERTEX.x += seated * hind * side * 0.55;
+		VERTEX.y -= seated * 1.72;
+		VERTEX.z -= seated * 0.6;
+	}
 	rear_view = smoothstep(0.12, 0.71, -normalize(MODELVIEW_MATRIX[2].xyz).z);
 	near_leg = normalize(MODELVIEW_MATRIX[0].xyz).z * side
 		+ 0.38 * normalize(MODELVIEW_MATRIX[2].xyz).z * sign(rest.z);
@@ -225,10 +272,19 @@ void fragment() {
 	if (face.z > 9.56 && face.x < 0.044 && face.y > 6.14 && face.y < 6.46) coat *= 0.49;
 	coat *= 1.0 + 0.12 * near_leg * (1.0 - smoothstep(1.8, 5.5, rest.y));
 	coat *= mix(vec3(0.21,0.30,0.39),vec3(1.),smoothstep(0.16,0.95,emergence));
-	ALBEDO = coat * 0.67;
-	EMISSION = coat * 0.53 * sky_fill();
-	EMISSION += (1.0 - rim) * lower * vec3(0.065, 0.044, 0.031) * sky_fill();
+	coat = winter_coat(coat);
+	if (COLOR.a > 0.98) coat *= ink(NORMAL, VIEW);
 	float night = 1.0 - grove_phase.x;
+	// He stays the brown bear by moonlight: dark and warm, with silver only along his back.
+	vec3 fill = mix(sky_fill(), dot(sky_fill(), vec3(0.4, 0.4, 0.2)) * vec3(1.12, 0.92, 0.84), 0.72 * night);
+	ALBEDO = coat * mix(0.67, 0.40, night);
+	EMISSION = coat * mix(0.53, 0.50, night) * fill;
+	EMISSION += (1.0 - rim) * lower * vec3(0.065, 0.044, 0.031) * sky_fill();
 	float night_rim = smoothstep(0.16,0.78, dot(NORMAL, normalize(vec3(0.32,0.91,-0.36))));
-	EMISSION += night * (vec3(0.026,0.034,0.066) + vec3(0.093,0.15,0.245) * night_rim * grove_orbit.w);
+	// Brown sinks into the dark first. Lift it, the pale muzzle most of all, or a sleeping bear is a boulder.
+	float muzzle = 1.0 - smoothstep(0.81, 1.1, bib);
+	EMISSION += night * coat * mix(vec3(0.150,0.118,0.112), vec3(0.330,0.300,0.290), muzzle);
+	EMISSION += night * (vec3(0.012,0.013,0.026) + vec3(0.050,0.080,0.135) * night_rim * night_rim * grove_orbit.w);
+	EMISSION += moon_rim(NORMAL, VIEW, normalize((VIEW_MATRIX * vec4(0.30, 0.88, 0.10, 0.0)).xyz)) * (0.35 + 0.65 * grove_orbit.w) * 1.05;
+	distant_air((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz, ALBEDO, EMISSION);
 }

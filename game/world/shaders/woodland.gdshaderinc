@@ -6,12 +6,16 @@ void woodland(vec3 p, float ground, inout vec3 paint, out vec3 air) {
 	float dusk = grove_phase.z;
 	float firs = smoothstep(4.0, 18.0, -p.z);
 	float far_air = smoothstep(15.0, 56.0, -p.z);
+	// The hill beside the falls stands close by, whatever its depth says. Without this its crest would
+	// dissolve into a bright haze.
+	float crest = smoothstep(2.4, 7.0, p.y) * smoothstep(10.0, 5.0, p.x);
+	far_air *= 1.0 - 0.84 * crest;
 	float beam = p.x + p.z * 0.47 + 1.0 - grove_orbit.x * grove_orbit.w * 3.3;
 	float opening = 1.0 - smoothstep(4.0, 23.0, abs(beam));
-	float break_light = opening * smoothstep(15.0, 38.0, -p.z);
+	float break_light = opening * smoothstep(15.0, 38.0, -p.z) * (1.0 - 0.94 * crest);
 	float grass = ground * (0.66 + 0.34 * smoothstep(0.25, 0.75, value_noise(p.xz * 0.26)));
 	float shadow = (1.0 - firs) * (1.0 - smoothstep(0.16, 0.54, paint.g));
-	vec3 woods = mix(vec3(0.40,0.54,0.84),vec3(0.44,0.58,0.80),day);
+	vec3 woods = mix(vec3(0.56,0.70,0.98),vec3(0.44,0.58,0.80),day);
 	paint *= mix(vec3(1.03,0.99,0.98),woods,firs) * (1.0 - far_air * 0.36);
 	vec3 blue = mix(vec3(0.01,0.029,0.078),vec3(0.016,0.096,0.135),day);
 	vec3 haze = mix(vec3(0.033,0.063,0.132),vec3(0.09,0.15,0.16),day);

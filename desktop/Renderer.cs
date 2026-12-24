@@ -57,7 +57,7 @@ namespace CommitGrove
             try
             {
                 var start = new ProcessStartInfo(godot, "--path \"" + game + "\"" + (chickCalls ? "" : " --audio-driver Dummy") +
-                    " --disable-vsync --wid " + owner.Handle + " res://desktop.tscn");
+                    " --wid " + owner.Handle + " res://desktop.tscn");
                 start.WorkingDirectory = game;
                 start.UseShellExecute = false;
                 start.CreateNoWindow = true;

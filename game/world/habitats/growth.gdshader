@@ -21,6 +21,10 @@ void vertex() {
 	float stem = smoothstep(0.68, 3.38, age);
 	float bud = smoothstep(1.57, 2.72, age);
 	float open = smoothstep(2.3 + phase * 1.43, 3.21 + phase * 1.32, age);
+	// The blooms close and bow under snow, and open again with the thaw.
+	float chill = smoothstep(0.25, 0.85, grove_weather.z);
+	open *= 1.0 - 0.72 * chill;
+	stem *= 1.0 - 0.30 * chill;
 	paint = swatches[int(UV.x + 0.5)];
 	vec3 p = VERTEX - root;
 	if (part < 0.5) {
@@ -49,5 +53,5 @@ void vertex() {
 }
 
 void fragment() {
-	ALBEDO = paint * sky_fill();
+	ALBEDO = mix(paint, vec3(0.76,0.85,0.92), 0.55 * grove_weather.z) * sky_fill();
 }

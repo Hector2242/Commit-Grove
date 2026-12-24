@@ -4,7 +4,7 @@ extends SubViewportContainer
 ## The controls are drawn outside this view at full resolution, so their text stays sharp.
 
 ## Rows of world pixels to aim for. The real count lands close to this.
-@export var target_rows := 270
+@export var target_rows := 360
 var display_size := Vector2i.ZERO
 
 @onready var view: SubViewport = $View
@@ -14,7 +14,34 @@ func _ready() -> void:
 	# Desktop tiles use explicit monitor bounds, independent of window resizes.
 	if display_size == Vector2i.ZERO:
 		get_window().size_changed.connect(fit)
+	var grade := ShaderMaterial.new()
+	grade.shader = preload("res://world/grade.gdshader")
+	material = grade
 	fit()
+
+
+## Lays the last picture over the view and lets it melt away. Waves and grass start a new pattern
+## when their clock starts over, and nobody should see that happen.
+func dissolve() -> void:
+	melt(self, view, material)
+
+
+## The same for any other tile that shows this view.
+static func melt(tile: Control, shown: SubViewport, look: Material) -> void:
+	if DisplayServer.get_name() == "headless" or not tile.is_visible_in_tree():
+		return
+	var last := TextureRect.new()
+	last.texture = ImageTexture.create_from_image(shown.get_texture().get_image())
+	last.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	last.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	last.material = look.duplicate()
+	tile.add_child(last)
+	if tile is TextureRect:
+		last.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		last.size = tile.size
+	var fading := tile.create_tween()
+	fading.tween_method(func(share: float) -> void: last.material.set_shader_parameter("fade", share), 1.0, 0.0, 2.4).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	fading.tween_callback(last.queue_free)
 
 
 func fit() -> void:
